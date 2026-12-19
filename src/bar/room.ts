@@ -47,6 +47,25 @@ export interface Room {
   update(dt: number, t: number): void;
   /** Where the bartender stands. */
   barSpot: THREE.Vector3;
+  /** Bar stools, where patrons perch (they face the bar, towards -z). */
+  stools: THREE.Vector3[];
+  /** Floor point a drink sits on the bar in front of each stool. */
+  barTopY: number;
+  door: { inside: THREE.Vector3; outside: THREE.Vector3; open(): void; close(): void };
+  jukebox: { mesh: THREE.Object3D; spot: THREE.Vector3; front: THREE.Vector3; light: THREE.PointLight };
+  darts: { spot: THREE.Vector3; board: THREE.Vector3; stick(i: number): void; clear(): void };
+  tv: TV;
+  /** Open floor where people stand around and chat. */
+  hangouts: THREE.Vector3[];
+  /** The walkway between the card table and the bar stools. */
+  aisleZ: number;
+}
+
+export interface TV {
+  mesh: THREE.Object3D;
+  update(dt: number): void;
+  /** Called when someone scores: 'home' gets a cheer, 'away' a groan. */
+  onScore: ((team: 'home' | 'away') => void) | null;
 }
 
 export function buildRoom(): Room {
@@ -82,9 +101,9 @@ export function buildRoom(): Room {
   // ---------------------------------------------------------------- the bar
   const barZ = -3.9;
   const barWood = new THREE.MeshStandardMaterial({ map: woodTex('#6a3a17', '#2c160a', 4, 21, [3, 1]), roughness: 0.45 });
-  box(6.2, 1.05, 0.55, barWood, g, -0.6, 0.525, barZ);
-  box(6.4, 0.06, 0.75, mat('#3a1d0b', 0.25, { metalness: 0.1 }), g, -0.6, 1.08, barZ + 0.05);
-  box(6.2, 0.05, 0.05, mat('#c9a55a', 0.3, { metalness: 0.9 }), g, -0.6, 0.12, barZ + 0.33); // brass foot rail
+  box(5.6, 1.05, 0.55, barWood, g, -0.2, 0.525, barZ);
+  box(5.8, 0.06, 0.75, mat('#3a1d0b', 0.25, { metalness: 0.1 }), g, -0.2, 1.08, barZ + 0.05);
+  box(5.6, 0.05, 0.05, mat('#c9a55a', 0.3, { metalness: 0.9 }), g, -0.2, 0.3, barZ + 0.33); // brass foot rail
   // beer taps
   const tapColors = ['#f2b82e', '#1f5a3a', '#b3242e', '#2f5fa8', '#ffffff', '#ff6a00'];
   tapColors.forEach((c, i) => {
@@ -93,8 +112,10 @@ export function buildRoom(): Room {
     cyl(0.025, 0.018, 0.22, mat(c, 0.5), g, x, 1.4, barZ - 0.15, 8);
   });
   // bar stools
+  const stools: THREE.Vector3[] = [];
   for (let i = 0; i < 6; i++) {
-    const x = -3.2 + i * 1.0;
+    const x = -2.55 + i * 0.95;
+    stools.push(new THREE.Vector3(x, 0, barZ + 0.75));
     cyl(0.2, 0.2, 0.08, mat('#8a1c1c', 0.6), g, x, 0.78, barZ + 0.75);
     cyl(0.03, 0.03, 0.74, mat('#a8a8a8', 0.3, { metalness: 0.8 }), g, x, 0.37, barZ + 0.75, 8);
     cyl(0.18, 0.2, 0.03, mat('#a8a8a8', 0.3, { metalness: 0.8 }), g, x, 0.02, barZ + 0.75);
@@ -263,12 +284,54 @@ export function buildRoom(): Room {
   juke.position.set(3.7, 0, backZ + 0.45);
   juke.rotation.y = -0.4;
   g.add(juke);
+  const jukeFront = new THREE.Vector3(Math.sin(-0.4), 0, Math.cos(-0.4));
+  const jukeSpot = juke.position.clone().addScaledVector(jukeFront, 0.7);
 
   // dartboard on the right wall
   const dart = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.04, 20), new THREE.MeshStandardMaterial({ map: dartTex(), roughness: 0.9 }));
   dart.rotation.z = Math.PI / 2;
-  dart.position.set(W / 2 - 0.03, 1.7, 1.2);
+  const boardPos = new THREE.Vector3(W / 2 - 0.03, 1.72, -2.3);
+  dart.position.copy(boardPos);
   g.add(dart);
+  const dartMeshes: THREE.Mesh[] = [];
+  for (let i = 0; i < 3; i++) {
+    const d = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.003, 0.12, 6), mat(['#c43b3b', '#2f5fa8', '#f2b82e'][i], 0.4));
+    d.rotation.z = Math.PI / 2;
+    d.visible = false;
+    g.add(d);
+    dartMeshes.push(d);
+  }
+
+  // the front door, back-left, with a bell on it and the snowy night behind
+  const doorZ = -3.95, doorX = -W / 2;
+  const outside = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 2.1), new THREE.MeshBasicMaterial({ map: windowTex() }));
+  outside.position.set(doorX + 0.012, 1.05, doorZ);
+  outside.rotation.y = Math.PI / 2;
+  g.add(outside);
+  const doorPivot = new THREE.Group();
+  doorPivot.position.set(doorX + 0.03, 0, doorZ - 0.46);
+  g.add(doorPivot);
+  const doorWood = new THREE.MeshStandardMaterial({ map: woodTex('#5a2e12', '#2a170a', 3, 31), roughness: 0.6 });
+  box(0.05, 2.08, 0.92, doorWood, doorPivot, 0, 1.04, 0.46);
+  const porthole = new THREE.Mesh(new THREE.CircleGeometry(0.14, 20), new THREE.MeshBasicMaterial({ color: '#2a3c66' }));
+  porthole.position.set(0.03, 1.5, 0.46);
+  porthole.rotation.y = Math.PI / 2;
+  doorPivot.add(porthole);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), mat('#c9a55a', 0.3, { metalness: 0.9 }));
+  knob.position.set(0.05, 1.0, 0.82);
+  doorPivot.add(knob);
+  const trimM = mat('#3f2410', 0.6);
+  box(0.08, 2.2, 0.08, trimM, g, doorX + 0.02, 1.1, doorZ - 0.5, false);
+  box(0.08, 2.2, 0.08, trimM, g, doorX + 0.02, 1.1, doorZ + 0.5, false);
+  box(0.08, 0.08, 1.08, trimM, g, doorX + 0.02, 2.2, doorZ, false);
+  neon(['EXIT'], '#ff3b3b', 0.4, 0.16, g, [doorX + 0.03, 2.38, doorZ], Math.PI / 2, 'bold 150px Arial, sans-serif');
+  let doorTarget = 0;
+
+  // the TV over the bar, always on the game
+  const tv = makeTV();
+  tv.mesh.position.set(-2.55, 2.32, barZ + 0.25);
+  tv.mesh.rotation.set(0.12, 0.35, 0);
+  g.add(tv.mesh);
 
   // pennant
   const pen = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.36), new THREE.MeshStandardMaterial({ map: labelTex('WISCONSIN', '#b3242e', '#ffffff', 512, 160), roughness: 0.9, side: THREE.DoubleSide }));
@@ -358,7 +421,31 @@ export function buildRoom(): Room {
   return {
     group: g,
     barSpot: new THREE.Vector3(-1.3, 0, barZ - 0.65),
+    stools,
+    barTopY: 1.11,
+    door: {
+      inside: new THREE.Vector3(doorX + 0.55, 0, doorZ),
+      outside: new THREE.Vector3(doorX - 0.6, 0, doorZ),
+      open() { doorTarget = 1.25; },
+      close() { doorTarget = 0; },
+    },
+    jukebox: { mesh: juke, spot: jukeSpot, front: juke.position.clone(), light: jl },
+    darts: {
+      spot: new THREE.Vector3(2.35, 0, boardPos.z),
+      board: boardPos,
+      stick(i) {
+        const d = dartMeshes[i % 3];
+        d.visible = true;
+        d.position.set(boardPos.x - 0.06, boardPos.y + (Math.random() - 0.5) * 0.25, boardPos.z + (Math.random() - 0.5) * 0.25);
+      },
+      clear() { for (const d of dartMeshes) d.visible = false; },
+    },
+    tv,
+    hangouts: [new THREE.Vector3(2.75, 0, -3.35), new THREE.Vector3(3.25, 0, -2.95), new THREE.Vector3(-3.7, 0, -1.6), new THREE.Vector3(-3.55, 0, -2.25)],
+    aisleZ: -2.45,
     update(dt, t) {
+      doorPivot.rotation.y += (doorTarget - doorPivot.rotation.y) * (1 - Math.exp(-6 * dt));
+      tv.update(dt);
       // snow drifts down and loops
       const p = snowGeo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < snowN; i++) {
@@ -446,4 +533,105 @@ function scorePadTex() {
     g.font = '10px cursive';
     ['G  O  H  L  Me', '+2 -1 -1 +1 -1', '-1 +3 -1 -1 0', '+1 +1 -4 +1 +1'].forEach((s, i) => g.fillText(s, 26, 20 + i * 12));
   });
+}
+
+// ---------------------------------------------------------------- the TV
+
+function makeTV(): TV {
+  const g = new THREE.Group();
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.58, 0.07), mat('#111', 0.4));
+  g.add(bezel);
+  const c = document.createElement('canvas');
+  c.width = 320; c.height = 192;
+  const cx = c.getContext('2d')!;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.52), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+  screen.position.z = 0.036;
+  g.add(screen);
+  for (const x of [-0.3, 0.3]) {
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.6, 6), mat('#222', 0.5));
+    rod.position.set(x, 0.55, -0.02);
+    g.add(rod);
+  }
+  const glow = new THREE.PointLight('#9fd0ff', 0.6, 2.2, 2);
+  glow.position.set(0, 0, 0.4);
+  g.add(glow);
+
+  const score = { home: 14, away: 10 };
+  let quarter = 2, clock = 9 * 60 + 12;
+  let acc = 0, playT = 0, flash = 0, flashText = '', nextScore = 60 + Math.random() * 90, adT = 0;
+  let ball = 0.5; // field position 0..1, home drives right
+  const players = Array.from({ length: 22 }, (_, i) => ({ x: 0, y: (i % 11) / 10, team: i < 11 ? 0 : 1, dx: 0 }));
+  const ads = ['CURD WORLD · EXIT 42 · THEY SQUEAK', 'BOOYAH COOK-OFF SUNDAY', 'BRATS 2 FOR $5 TIL HALFTIME', 'ICE SHANTY RENTALS · CALL ARNIE'];
+  let ad = ads[0];
+
+  const tvObj: TV = {
+    mesh: g,
+    onScore: null,
+    update(dt) {
+      acc += dt;
+      playT += dt;
+      flash = Math.max(0, flash - dt);
+      nextScore -= dt;
+      clock = Math.max(0, clock - dt * 2);
+      if (clock === 0) { clock = 15 * 60; quarter = quarter % 4 + 1; }
+      if (playT > 5) { playT = 0; ball = Math.min(0.92, Math.max(0.08, ball + (Math.random() - 0.4) * 0.12)); }
+      if (nextScore < 0) {
+        nextScore = 70 + Math.random() * 120;
+        const team = Math.random() < 0.68 ? 'home' : 'away';
+        score[team] += Math.random() < 0.8 ? 7 : 3;
+        flash = 3.5;
+        flashText = team === 'home' ? 'TOUCHDOWN!' : 'OPPONENT SCORES';
+        ball = 0.5;
+        tvObj.onScore?.(team);
+      }
+      if (Math.random() < dt / 40) { adT = 4; ad = ads[Math.floor(Math.random() * ads.length)]; }
+      adT = Math.max(0, adT - dt);
+      if (acc < 1 / 8) return; // redraw at ~8 fps, plenty for a bar TV
+      acc = 0;
+      const W = c.width, H = c.height;
+      if (adT > 0) {
+        cx.fillStyle = '#1f5a3a'; cx.fillRect(0, 0, W, H);
+        cx.fillStyle = '#f2b82e'; cx.font = 'bold 24px Arial'; cx.textAlign = 'center';
+        const words = ad.split(' · ');
+        words.forEach((w, i) => cx.fillText(w, W / 2, H / 2 - (words.length - 1) * 16 + i * 32));
+        tex.needsUpdate = true;
+        return;
+      }
+      // field
+      cx.fillStyle = '#2f7d32'; cx.fillRect(0, 0, W, H);
+      cx.fillStyle = '#1f5a3a'; cx.fillRect(0, 0, 26, H);
+      cx.fillStyle = '#5a2a2a'; cx.fillRect(W - 26, 0, 26, H);
+      cx.strokeStyle = 'rgba(255,255,255,.7)';
+      for (let x = 26; x <= W - 26; x += (W - 52) / 10) { cx.beginPath(); cx.moveTo(x, 30); cx.lineTo(x, H); cx.stroke(); }
+      // players bunch around the ball
+      const bx = 26 + ball * (W - 52);
+      const snap = playT > 1.2;
+      for (const p of players) {
+        const side = p.team === 0 ? -1 : 1;
+        const tx = bx + side * (snap ? 6 : 12) + (snap ? Math.sin(playT * 3 + p.y * 9) * 18 : 0);
+        p.x += (tx - p.x) * 0.25 + (Math.random() - 0.5) * 3;
+        cx.fillStyle = p.team === 0 ? '#f2b82e' : '#e8e8e8';
+        cx.beginPath(); cx.arc(p.x, 40 + p.y * (H - 60), 4, 0, Math.PI * 2); cx.fill();
+      }
+      cx.fillStyle = '#7a4a1a';
+      cx.beginPath(); cx.ellipse(bx, H / 2 + 6, 5, 3, 0, 0, Math.PI * 2); cx.fill();
+      // score bug
+      cx.fillStyle = 'rgba(0,0,0,.75)'; cx.fillRect(0, 0, W, 28);
+      cx.font = 'bold 18px Arial'; cx.textAlign = 'left';
+      cx.fillStyle = '#f2b82e'; cx.fillText(`HOME ${score.home}`, 8, 20);
+      cx.fillStyle = '#ddd'; cx.fillText(`VIS ${score.away}`, 110, 20);
+      cx.fillStyle = '#fff'; cx.textAlign = 'right';
+      cx.fillText(`Q${quarter} ${Math.floor(clock / 60)}:${String(Math.floor(clock % 60)).padStart(2, '0')}`, W - 8, 20);
+      if (flash > 0 && Math.floor(flash * 4) % 2 === 0) {
+        cx.fillStyle = 'rgba(0,0,0,.55)'; cx.fillRect(0, H / 2 - 28, W, 56);
+        cx.fillStyle = flashText === 'TOUCHDOWN!' ? '#f2b82e' : '#ff8a8a';
+        cx.font = 'bold 38px Impact, Arial'; cx.textAlign = 'center';
+        cx.fillText(flashText, W / 2, H / 2 + 13);
+      }
+      tex.needsUpdate = true;
+    },
+  };
+  return tvObj;
 }

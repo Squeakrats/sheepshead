@@ -8,7 +8,9 @@ import { Character, LOOKS } from './characters';
 import { TABLE_Y, buildRoom } from './room';
 import { Tweens, easeInOut } from './rig';
 import { cardBackTex, cardFaceTex } from './textures';
-import { Voices, cardSnap, riffle } from './voice';
+import { SPEC, Voices, cardSnap, riffle, useAudio } from './voice';
+import { BarAudio, Jukebox, Song } from './music';
+import { Crowd, Patron } from './crowd';
 
 const SEAT_R = 1.27;
 const SLOT_R = 0.36;
@@ -26,9 +28,15 @@ export interface BarOptions {
   voice: () => boolean;
   german: () => GermanLevel;
   chatter: () => Chatter;
+  /** Jukebox and bar noise level. */
+  sound: () => 'off' | 'quiet' | 'normal';
+  /** Background patrons, fights, the TV crowd. */
+  barLife: () => boolean;
+  /** Per-character voice picks by name ('' = automatic). */
+  voiceChoices: () => Record<string, string>;
 }
 
-interface Speech { persona: Persona; seat: number; text: string; gloss?: string; lang: 'en' | 'de' }
+interface Speech { persona: Persona; seat: number; text: string; gloss?: string; lang: 'en' | 'de'; done?: () => void }
 
 /** Angle around the table for a seat: 0 is the human (towards the camera), then clockwise. */
 function seatDir(seat: number) {
@@ -66,6 +74,13 @@ export class BarView {
   private budSaidAt = 0;
   private resize: ResizeObserver;
   private disposed = false;
+  readonly audio = new BarAudio();
+  private jukebox = new Jukebox(this.audio);
+  private crowd: Crowd | null = null;
+  private crowdVoice = false;
+  private nowPlayingEl: HTMLElement;
+  private raycaster = new THREE.Raycaster();
+  private unlockAudio = () => this.onFirstGesture();
   /** Pixels a bubble needs above a plate; less than this and it drops below instead. */
   private get roomAbove() { return document.body.classList.contains('size-tv') ? 230 : 160; }
 
@@ -100,7 +115,7 @@ export class BarView {
       this.scene.add(c.root);
       this.chars.push(c);
     }
-    this.bud = new Character(LOOKS.bud, true);
+    this.bud = new Character(LOOKS.bud, { posture: 'stand' });
     this.bud.place(this.room.barSpot, new THREE.Vector3(0, 0, 0));
     this.bud.wipe(1e9);
     this.scene.add(this.bud.root);
@@ -115,7 +130,18 @@ export class BarView {
     this.budAnchor.className = 'seat bud-anchor';
     document.getElementById('seats')!.append(this.budAnchor);
 
+    this.nowPlayingEl = document.createElement('div');
+    this.nowPlayingEl.className = 'now-playing';
+    host.append(this.nowPlayingEl);
+    useAudio(() => this.audio.ctx);
+    // browsers only allow sound after a click or key press
+    document.addEventListener('pointerdown', this.unlockAudio, true);
+    document.addEventListener('keydown', this.unlockAudio, true);
+    cv.addEventListener('click', e => this.onCanvasClick(e));
+    cv.addEventListener('mousemove', e => { cv.style.cursor = this.hitJukebox(e) ? 'pointer' : ''; });
+
     this.voices.enabled = opts.voice();
+    this.applySettings();
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(host);
     this.fit();
@@ -127,6 +153,12 @@ export class BarView {
     cancelAnimationFrame(this.raf);
     this.resize.disconnect();
     this.voices.hush();
+    this.crowd?.dispose();
+    this.jukebox.stop(0.2);
+    this.audio.setLevels(0, 0);
+    document.removeEventListener('pointerdown', this.unlockAudio, true);
+    document.removeEventListener('keydown', this.unlockAudio, true);
+    this.nowPlayingEl.remove();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.budAnchor.remove();
@@ -165,6 +197,7 @@ export class BarView {
     this.aimHeads();
     for (const c of this.chars) c?.update(dt);
     this.bud.update(dt);
+    this.crowd?.update(dt);
     this.renderer.render(this.scene, this.camera);
     this.placePlates();
     this.tickHumanTimer(dt);
@@ -190,6 +223,137 @@ export class BarView {
     this.budAnchor.style.left = `${p.x}px`;
     this.budAnchor.style.top = `${p.y}px`;
     this.budAnchor.classList.toggle('low-room', p.y < this.roomAbove * 0.6);
+    for (const pa of this.crowd?.patrons ?? []) {
+      const q = this.project(pa.char.topOfHead());
+      pa.anchor.style.left = `${q.x}px`;
+      pa.anchor.style.top = `${q.y}px`;
+      pa.anchor.classList.toggle('low-room', q.y < this.roomAbove * 0.6);
+    }
+  }
+
+  // ------------------------------------------------------------------ settings, sound, the crowd
+
+  /** Installed voices, best first (for the settings screen). */
+  voiceList(lang: 'en' | 'de') { return this.voices.list(lang).map(v => ({ name: v.name, lang: v.lang })); }
+  voiceInUse(persona: Persona, lang: 'en' | 'de') { return this.voices.voiceFor(SPEC[persona], lang); }
+  onVoicesLoaded(cb: () => void) { this.voices.onVoicesChanged = cb; }
+
+  /** Play a sample line in a character's voice. */
+  previewVoice(persona: Persona, lang: 'en' | 'de') {
+    this.voices.setChoices(this.opts.voiceChoices());
+    const line = lang === 'de'
+      ? { text: 'Servus! Guad gspuit, gell? Prost!' }
+      : this.banter.pick(persona === 'bud' ? 'greta' : persona, 'idle', 'off', this.vars({}, persona === 'bud' ? 5 : SEAT_PERSONA.indexOf(persona)));
+    this.voices.preview(persona, persona === 'bud' && lang === 'en' ? 'Evenin\'! What\'ll it be? Fish fry\'s goin\' fast.' : line?.text ?? 'Ope!', lang);
+  }
+
+  /** Re-read settings (voices, sound level, bar life). */
+  applySettings() {
+    this.voices.setChoices(this.opts.voiceChoices());
+    const lvl = this.opts.sound();
+    this.audio.setLevels(lvl === 'off' ? 0 : lvl === 'quiet' ? 0.35 : 0.75, lvl === 'off' ? 0 : lvl === 'quiet' ? 0.3 : 0.6);
+    if (lvl === 'off') { this.jukebox.stop(0.4); this.showNowPlaying(null, ''); }
+    const life = this.opts.barLife();
+    if (life && !this.crowd) {
+      this.crowd = new Crowd(this.scene, this.room, this.audio, this.jukebox, this.bud, this.crowdHooks());
+      this.crowd.start();
+    } else if (!life && this.crowd) {
+      this.crowd.dispose();
+      this.crowd = null;
+    }
+  }
+
+  private onFirstGesture() {
+    const c = this.audio.unlock();
+    if (!c || this.opts.sound() === 'off') return;
+    this.audio.startMurmur();
+    // with no patrons around to feed it, the jukebox just plays
+    if (!this.crowd && !this.jukebox.current) this.playSong('the jukebox');
+  }
+
+  private playSong(by: string, song?: Song) {
+    if (this.opts.sound() === 'off') return null;
+    const s = this.crowd ? this.crowd.startSong(by, song) : this.jukebox.play(song, () => { this.showNowPlaying(null, ''); if (!this.crowd) setTimeout(() => this.playSong('the jukebox'), 15000); });
+    if (s && !this.crowd) this.showNowPlaying(s, by);
+    return s;
+  }
+
+  /** The jukebox lights up with what's playing. */
+  private showNowPlaying(song: Song | null, by: string) {
+    const el = this.nowPlayingEl;
+    if (!song) { el.classList.remove('show'); return; }
+    el.innerHTML = '';
+    const a = document.createElement('div');
+    a.className = 'np-title';
+    a.textContent = `🎵 ${song.title}`;
+    const b = document.createElement('div');
+    b.className = 'np-artist';
+    b.textContent = `${song.artist}${by === 'you' ? ' · your pick' : ''}`;
+    el.append(a, b);
+    el.classList.add('show');
+    this.room.jukebox.light.intensity = 3;
+  }
+
+  private hitJukebox(e: MouseEvent) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    return this.raycaster.intersectObject(this.room.jukebox.mesh, true).length > 0;
+  }
+
+  private onCanvasClick(e: MouseEvent) {
+    if (!this.hitJukebox(e)) return;
+    this.audio.unlock();
+    if (this.opts.sound() === 'off') { this.bubble(5, 'Sound\'s off, pal. Check the settings.', 2500); return; }
+    if (this.crowd) this.crowd.playerPick();
+    else { this.audio.jukeClunk(); this.playSong('you'); }
+    if (this.chance(0.5)) this.say(this.randomAI(), 'jukebox');
+  }
+
+  private crowdHooks() {
+    return {
+      say: (p: Patron, text: string) => this.patronSay(p, text),
+      budSay: (text: string) => this.sayText(5, text),
+      react: (ev: 'tvScore' | 'tvGroan' | 'fight' | 'jukebox' | 'doorOpen') => this.react(ev),
+      nowPlaying: (s: Song | null, by: string) => this.showNowPlaying(s, by),
+      chatter: () => this.opts.chatter(),
+      musicOn: () => this.opts.sound() !== 'off',
+    };
+  }
+
+  /** A patron says something: always a bubble, sometimes out loud when the regulars are quiet. */
+  private patronSay(p: Patron, text: string) {
+    return new Promise<void>(resolve => {
+      const voiced = this.opts.voice() && !this.speaking && !this.queue.length && !this.crowdVoice && Math.random() < 0.65;
+      let b: HTMLElement | null = null;
+      let done = false;
+      const end = () => {
+        if (done) return;
+        done = true;
+        p.char.stopTalking();
+        if (voiced) { this.crowdVoice = false; this.pump(); }
+        if (b) { const bb = b; setTimeout(() => this.fadeBubble(bb), 300); }
+        resolve();
+      };
+      if (voiced) this.crowdVoice = true;
+      const start = (ms: number) => {
+        p.char.talk(ms + 3000);
+        b = this.bubbleOn(p.anchor, text, ms + 5000, undefined, 'crowd');
+      };
+      if (voiced) this.voices.say(p.spec, text, 'en', start, end, 0.7);
+      else { const ms = Math.max(1400, text.length * 60); start(ms); setTimeout(end, ms); }
+      setTimeout(end, Math.max(4500, text.length * 140));
+    });
+  }
+
+  /** The regulars react to the room. */
+  private react(ev: 'tvScore' | 'tvGroan' | 'fight' | 'jukebox' | 'doorOpen') {
+    const who = this.randomAI();
+    if (ev === 'tvScore') for (const c of this.chars) if (c && Math.random() < 0.5) c.cheer();
+    if (ev === 'tvGroan') this.chars[who]?.facepalm();
+    if (ev === 'fight') for (const c of this.chars) c?.emote('surprised', 1500);
+    const p = { tvScore: 0.7, tvGroan: 0.5, fight: 0.8, jukebox: 0.5, doorOpen: 0.45 }[ev];
+    if (this.chance(p)) this.say(who, ev, {}, ev === 'fight' || ev === 'tvScore');
   }
 
   private aimHeads() {
@@ -468,8 +632,18 @@ export class BarView {
     return true;
   }
 
+  /** Say a specific line (not from the banter pools). Resolves once it's been said. */
+  sayText(seat: number, text: string, gloss?: string) {
+    return new Promise<void>(resolve => {
+      const persona: Persona = seat === 5 ? 'bud' : SEAT_PERSONA[seat];
+      if (this.queue.length > 2) { resolve(); return; }
+      this.queue.push({ persona, seat, text, gloss, lang: gloss ? 'de' : 'en', done: resolve });
+      this.pump();
+    });
+  }
+
   private pump() {
-    if (this.speaking || !this.queue.length || this.disposed) return;
+    if (this.speaking || this.crowdVoice || !this.queue.length || this.disposed) return;
     const sp = this.queue.shift()!;
     this.speaking = true;
     this.lastSpeaker = sp.seat;
@@ -482,6 +656,7 @@ export class BarView {
       who.stopTalking();
       if (this.speakerSeat === sp.seat) this.speakerSeat = -1;
       if (bubble) { const b = bubble; setTimeout(() => this.fadeBubble(b), 350); }
+      sp.done?.();
       setTimeout(() => { this.speaking = false; this.pump(); }, 250);
     };
     this.voices.say(sp.persona, sp.text, sp.lang, ms => {
@@ -498,9 +673,13 @@ export class BarView {
   bubble(seat: number, text: string, ms: number, gloss?: string): HTMLElement | null {
     const host = seat === 0 ? document.getElementById('me') : seat === 5 ? this.budAnchor : document.querySelector<HTMLElement>(`#seats .seat.s${seat}`);
     if (!host) return null;
+    return this.bubbleOn(host, text, ms, gloss, seat === 0 ? 'me-bubble' : seat === 5 ? 'crowd' : '');
+  }
+
+  private bubbleOn(host: HTMLElement, text: string, ms: number, gloss?: string, cls = ''): HTMLElement {
     host.querySelector(':scope > .bubble')?.remove();
     const b = document.createElement('div');
-    b.className = 'bubble' + (seat === 0 ? ' me-bubble' : '');
+    b.className = 'bubble' + (cls ? ` ${cls}` : '');
     b.textContent = text;
     if (gloss) {
       const g = document.createElement('div');

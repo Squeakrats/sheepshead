@@ -8,7 +8,8 @@ export type Persona = 'greta' | 'otto' | 'helga' | 'lars' | 'bud';
 export type BanterEvent =
   | 'deal' | 'pick' | 'pickOther' | 'humanPicks' | 'pass' | 'callJD' | 'aloneJD' | 'leasters' | 'doubler'
   | 'bigTrump' | 'winTrick' | 'bigTrick' | 'humanBigTrick' | 'partnerReveal' | 'partnerRevealOther'
-  | 'handWin' | 'handLose' | 'schneider' | 'schwarz' | 'pickerBumped' | 'humanSlow' | 'idle' | 'barkeep';
+  | 'handWin' | 'handLose' | 'schneider' | 'schwarz' | 'pickerBumped' | 'humanSlow' | 'idle' | 'barkeep'
+  | 'tvScore' | 'tvGroan' | 'fight' | 'jukebox' | 'doorOpen';
 
 export interface Line { text: string; de?: string }
 
@@ -124,6 +125,80 @@ const L: Record<Exclude<Persona, 'bud'>, Partial<Record<BanterEvent, string[]>>>
   },
 };
 
+// More of the same, because you can never have too much cheese.
+const MORE: Record<Exclude<Persona, 'bud'>, Partial<Record<BanterEvent, string[]>>> = {
+  greta: {
+    deal: ['Shuffle \'em good, Otto. Last time I got three sevens and a grudge.', 'Cards up, chins up, hon.'],
+    pick: ['Oh, I\'ll pick. Don\'t tell my bridge club.', 'Pickin\'. Pray for the rest of yous.'],
+    pass: ['Pass. This hand\'s like a Jell-O salad with no fruit in it.', 'Oh, pass, hon. I\'ve had better luck at the church raffle.', 'Pass. These cards smell like Otto\'s barn.'],
+    bigTrump: ['Oops, there goes the big queen. Hope nobody needed that.', 'That\'s the Queen of Spades, hon. She\'s a lot like me.'],
+    winTrick: ['Thank you kindly.', 'That one goes in Grandma\'s purse.', 'Mine, mine, mine. Like the last scotcheroo.'],
+    handWin: ['Well, isn\'t that a nice surprise. For me.', 'Oh, I won? Well, I\'ll be darned. I\'ll take cash or kringle.'],
+    handLose: ['Well, that was a real dumpster fire, hon.', 'I\'m gonna go say a rosary about that one.'],
+    humanSlow: ['Hon, the fish fry\'s gonna close.', 'I could knit a whole afghan in the time you\'re takin\'.'],
+    idle: ['Did you hear Darlene\'s nephew moved to Illinois? Bless his heart.', 'My church is doin\' a lutefisk dinner. Nobody comes for the lutefisk.', 'I put the good butter out for Christmas. The real butter, not the tub.', 'You kids want a bar? I brought lemon bars. They\'re in my purse.', 'This cold\'s nothin\'. Winter of \'78, we used the snowbanks as a fridge.'],
+    tvScore: ['Oh, did we score? Good for them boys.', 'Touchdown! Oh, I love when they do that.'],
+    tvGroan: ['Oh, for cryin\' out loud, block somebody!', 'Well, that\'s a stinker.'],
+    fight: ['Oh, not again. Every Friday with those two.', 'Somebody call their mothers.', 'Boys! There\'s ladies present! Well, there\'s me.'],
+    jukebox: ['Oh, I love this one. Me and Harold danced to this at the Legion.', 'Who put this on? Somebody\'s got taste.'],
+    doorOpen: ['Shut the door, you\'re lettin\' the heat out!', 'Were you born in a barn? Close it!'],
+  },
+  otto: {
+    deal: ['Deal \'em like you mean it.', 'Comin\' around like the milk truck.'],
+    pick: ['Well, I\'ll pick. Ain\'t nothin\' else to do till spring.', 'Gimme that. I\'ve wrestled bigger calves than this blind.'],
+    pass: ['Pass. Hand\'s as empty as my wallet after deer season.', 'Pass. Couldn\'t win with these if the cows played for me.', 'Nope. Pass. That\'s a no from the dairy state.'],
+    bigTrump: ['There she goes. Big queen. Moo.', 'Feel that? That\'s farm strength, bud.'],
+    winTrick: ['Into the silo with ya.', 'Yep. That\'s mine. Like the last bratwurst.'],
+    bigTrick: ['That pile\'s bigger than my manure spreader!'],
+    handWin: ['Better than a bumper crop.', 'Woo-wee! Next round\'s on me. Kidding. Kidding!'],
+    handLose: ['Well, that\'s a kick in the cheese curds.', 'Lost that one worse than the Bears lose in December.'],
+    humanSlow: ['I\'ve seen glaciers move faster, bud.', 'Corn\'s growin\' over here, {you}.'],
+    idle: ['Down at the co-op they\'re sayin\' it\'s gonna be a cold one. It\'s always a cold one.', 'Got a heifer named Gretchen. She\'s a better card player than Lars.', 'Snowmobile trail\'s open up north. Might go sleddin\' Sunday.', 'You ever try a butter burger? Heart attack on a bun. Beautiful.', 'Went ice fishin\' with my brother-in-law. Caught a cold and a perch.'],
+    tvScore: ['Holy buckets! Touchdown!', 'Yah! That\'s how ya do it!', 'Did ya see that?! Run, ya big lug!'],
+    tvGroan: ['Aw, c\'mon! Tackle him!', 'Defense is softer than a cheese curd in July.'],
+    fight: ['Five bucks on the guy in the blaze orange.', 'Ope, there they go.', 'Leave it, fellas. Ain\'t worth spillin\' the beer.'],
+    jukebox: ['Now that\'s music. None of that rap stuff.', 'Turn it up, Bud!'],
+    doorOpen: ['Close the door, it\'s colder than a well digger\'s... uh, shovel.', 'Brr! Door, please!'],
+  },
+  helga: {
+    deal: ['Okay, shuffle! And no peekin\', Lars, I see you.', 'Deal \'em! I didn\'t drive here in a blizzard to watch.'],
+    pick: ['Pickin\'! Ha! Try and stop me!', 'Oh, this blind is MINE.'],
+    pass: ['Pass. I\'ve seen better cards in a Christmas letter.', 'Pass! And don\'t say nothin\'.', 'Ach, pass. This hand is a lutefisk.'],
+    bigTrump: ['Queen! Read \'em and weep, sweetie!', 'Boom! Like a cannon at Oktoberfest!'],
+    winTrick: ['Ha! Mine!', 'Into Helga\'s apron!', 'Danke schön! I\'ll take that.'],
+    handWin: ['I win! Somebody buy me a brandy old fashioned! Sweet!', 'Oh ho! The supper club queen strikes again!'],
+    handLose: ['Ach! I need another stein.', 'That\'s it, I\'m blaming Lars.'],
+    humanSlow: ['Sweetie, the relish tray is wilting.', 'Tick tock, {you}! Brats are getting cold!'],
+    idle: ['Our Friday fish fry, the line is out the door. Out the door!', 'Ach, my Oma would roll in her grave if she saw how you shuffle.', 'Who wants to come to the supper club Saturday? Prime rib special!', 'I got a new accordion for Christmas. My husband is not happy.', 'If you put ketchup on a brat in my supper club, you\'re out.'],
+    tvScore: ['TOUCHDOWN! Ja! Ja! Ja!', 'Wunderbar! Did you see that run?!'],
+    tvGroan: ['Ach! Open your eyes, ref!', 'Terrible! Terrible! Who taught them football, Minnesota?'],
+    fight: ['Ooh! Somebody\'s gonna get it!', 'Bud! Get the hose!'],
+    jukebox: ['Polka! Finally! Everybody up!', 'Ooh, this one\'s a toe-tapper!'],
+    doorOpen: ['Door! Door! Shut the door!', 'Ach, the cold! Close it, sweetie!'],
+  },
+  lars: {
+    deal: ['Deal me in, chief.', 'Let\'s see what the lake gives us, dude.'],
+    pick: ['I\'m pickin\'. Big ice fishin\' energy.', 'Pickin\', dude. YOLO, dontcha know.'],
+    pass: ['Pass. Like a fish under the ice.', 'Nah, pass, chief. Cards are colder than my shanty.', 'Pass. Total skunk.'],
+    bigTrump: ['Queen, dude! Hook, line and sinker!', 'Ope, there\'s my lunker.'],
+    winTrick: ['Reeled it in.', 'Into the bucket.', 'Got \'em, dude.'],
+    handWin: ['Dude! Let\'s gooo! Booyah!', 'That\'s a trophy fish, right there.'],
+    handLose: ['Skunked. Like openin\' weekend.', 'Ope. Rough one, buddy.'],
+    humanSlow: ['You good, {you}? Your tip-up\'s flagged.', 'I could drill a hole in the ice faster, chief.'],
+    idle: ['Saw a guy fall through the ice on Winnebago. He was fine. His truck, not so much.', 'Dude, I got a new auger. It\'s electric. Life changing.', 'Who wants to split a tavern-cut pizza? Sausage, obviously.', 'My uncle says the Pack\'s gonna go all the way. He says that every year.', 'Gas station by my house has the best cheese curds. Squeakiest in the county.'],
+    tvScore: ['Touchdown! Let\'s goooo!', 'Dude! Did you SEE that?!'],
+    tvGroan: ['Ope. That\'s rough, buddy.', 'Dude, tackle! It\'s football!'],
+    fight: ['Whoa! Somebody get my phone!', 'Dude, it\'s just walleye, chill.'],
+    jukebox: ['This song slaps, dude.', 'Ope, I love this one.'],
+    doorOpen: ['Ope, cold one! Close it, chief!', 'Brrr, dude. Door.'],
+  },
+};
+for (const persona of Object.keys(MORE) as (keyof typeof MORE)[]) {
+  for (const [ev, lines] of Object.entries(MORE[persona]) as [BanterEvent, string[]][]) {
+    L[persona][ev] = [...(L[persona][ev] ?? []), ...lines];
+  }
+}
+
 const BUD: string[] = [
   'Another round over here?',
   'Kitchen closes at ten. Fish fry\'s goin\' fast.',
@@ -131,7 +206,46 @@ const BUD: string[] = [
   'No fightin\' at the Sheepshead table. Again.',
   'Meat raffle Saturday, folks. Get your tickets.',
   'Brandy old fashioned, sweet, comin\' up.',
+  'Pickled eggs are half off. Don\'t ask why.',
+  'Tap\'s foamin\'. Somebody bumped the keg again.',
+  'Who\'s got the tab under Gary? Gary, pay your tab.',
+  'Tavern cut pizza\'s up in ten.',
+  'Last call\'s at bar time, not a minute sooner.',
+  'Keep it down at the Sheepshead table, the Legion\'s callin\'.',
 ];
+
+// ---------------------------------------------------------------- the rest of the bar
+
+export type CrowdEvent = 'enter' | 'goodbye' | 'goodbye2' | 'goodbye3' | 'chat' | 'order' | 'jukebox' | 'tvScore' | 'tvGroan' | 'darts' | 'dartsBad';
+
+/** Things patrons say. Nobody important, everybody\'s cousin. */
+export const CROWD: Record<CrowdEvent, string[]> = {
+  enter: ['Ope! Cold one out there!', 'Holy buckets, it\'s snowin\' sideways!', 'Hey, Bud! The usual!', 'Who parked the snowmobile in the handicap spot?', 'Evenin\', everybody!', 'Brrr! My mustache froze!', 'Made it! Roads are a skating rink.'],
+  goodbye: ['Well, I suppose I should get goin\'.', 'Welp, gonna head out.', 'Okay, I\'m gonna get goin\' here.'],
+  goodbye2: ['Oh, but did I tell ya about my cousin\'s new pontoon?', 'Oh, before I go, how\'s your mother doin\'?', 'Oh! And the casserole dish, I gotta get that back to ya.'],
+  goodbye3: ['Okay, for real now. Drive safe!', 'Okay, okay, I\'m goin\'. See ya Friday!', 'Alright then! You betcha. Bye now. Bye. Bye-bye.'],
+  chat: ['So I says to him, I says, that\'s not a walleye, that\'s a perch.', 'You goin\' to the meat raffle Saturday?', 'My brother-in-law got an eight-pointer. Swears it was ten.', 'They\'re sayin\' ten more inches tonight.', 'Didja try the new frozen custard place? Butter pecan, oh my gosh.', 'My kid\'s goin\' to Madison. Says he\'s a vegetarian now.', 'You see the price of brats lately? Highway robbery.', 'Shanty\'s out on the lake already. Ice is good.', 'Supper club Saturday? Relish tray\'s on me.', 'I been plowin\' since five a.m., Bud. Pour me a tall one.'],
+  order: ['Bud, lemme get a tap.', 'Brandy old fashioned, sweet, please!', 'Couple pickled eggs and a beer, Bud.', 'Bud! Basket of curds!', 'Bloody Mary with a beer chaser, please.'],
+  jukebox: ['Polka time!', 'Here we go, here we go!', 'Oh, this is my jam.', 'Somebody\'s gotta pick a good one.', 'Alright, who\'s gonna dance?'],
+  tvScore: ['TOUCHDOWN!', 'YEAH!', 'Go, go, go!', 'Woooo!', 'That\'s my boy!'],
+  tvGroan: ['Aw, c\'mon!', 'Boooo!', 'Holding! That\'s holding!', 'Are you kidding me?!'],
+  darts: ['Bullseye!', 'Ope, triple twenty!', 'Read it and weep!'],
+  dartsBad: ['Ope, hit the wall.', 'That one slipped.', 'Who moved the board?'],
+};
+
+/** Shoving matches, as scripted as pro wrestling. [instigator, other, instigator, other]. */
+export const FIGHTS: string[][] = [
+  ['You take that back about my walleye!', 'Your walleye was a sucker fish and you know it!', 'That\'s it, outside!', 'Fine by me!'],
+  ['Hey! That was my stool!', 'I don\'t see your name on it!', 'It\'s carved right there! G-A-R-Y!', 'Ope. Well. Still!'],
+  ['Did you just put ketchup on that brat?', 'So what if I did?', 'In THIS bar?!', 'Come here and say that!'],
+  ['Minnesota\'s got better lakes!', 'Take that back!', 'Ten thousand lakes, buddy!', 'Fifteen thousand in Wisconsin, ya traitor!'],
+  ['You cut me off on the snowmobile trail!', 'You were goin\' four miles an hour!', 'It\'s called safety!', 'It\'s called a turtle!'],
+  ['Brandy old fashioned is SWEET, not sour!', 'Sour is the real one!', 'Get outta here with that!', 'Make me!'],
+];
+
+export const BUD_FIGHT = ['Hey! HEY! Take it outside, you two!', 'Not in my bar! Out! Both of yous!', 'Alright, that\'s enough! Go cool off in the snowbank!'];
+export const BUD_ENTER = ['Shut the door, ya lettin\' the heat out!', 'Evenin\'! What\'ll it be?', 'Well, look what the snowplow dragged in.'];
+export const BUD_ORDER = ['Comin\' right up.', 'You got it.', 'One more, sure.'];
 
 /** Bavarian Schafkopf table talk, with an English gloss. */
 const GERMAN: Partial<Record<BanterEvent, [string, string][]>> = {
@@ -154,6 +268,11 @@ const GERMAN: Partial<Record<BanterEvent, [string, string][]>> = {
   schwarz: [['Schwarz! Alle Stich!', 'Schwarz! Every trick!']],
   pickerBumped: [['Verlorn, doppelt zahln!', 'Lost, pay double!']],
   humanSlow: [['Geh weiter, spui scho!', 'Come on, play already!'], ['Schlaf ned ein!', 'Don\'t fall asleep!']],
+  tvScore: [['Tor! Äh, Touchdown!', 'Goal! Uh, touchdown!'], ['Jawoi!', 'Hell yeah!']],
+  tvGroan: [['Ja spinnt der?', 'Is he nuts?'], ['So a Depp!', 'What a dope!']],
+  fight: [['Jetzt geht\'s los!', 'Here we go!'], ['A Wirtshausrauferei!', 'A tavern brawl!']],
+  jukebox: [['A Polka! Auf geht\'s!', 'A polka! Let\'s go!']],
+  doorOpen: [['Tür zu, es zieht!', 'Close the door, it\'s drafty!']],
   idle: [['Noch a Bier, bitte!', 'Another beer, please!'], ['A Brezn waar jetzt recht.', 'A pretzel would be nice right now.']],
   leasters: [['Jetzt wird\'s lustig.', 'Now it gets fun.']],
   doubler: [['Doppelt! Jetzt geht\'s um was!', 'Double! Now it counts!']],

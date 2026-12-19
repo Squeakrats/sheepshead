@@ -109,6 +109,7 @@ button { font: inherit; color: inherit; }
 
 /* ---------------------------------------------------------------- seats */
 .seat { position: absolute; width: calc(190px * var(--ui)); display: flex; flex-direction: column; align-items: center; gap: 6px; transform: translate(-50%, -50%); z-index: 5; }
+.seat:has(> .bubble) { z-index: 9; } /* whoever is talking sits above the other plates */
 .seat.s1 { left: max(9%, calc(95px * var(--ui) + 8px)); top: 48%; }
 .seat.s2 { left: 30%; top: 9%; }
 .seat.s3 { left: 70%; top: 9%; }
@@ -390,3 +391,21 @@ body.view-3d .me-info .badges { justify-content: flex-start; }
 body.view-3d .seat.low-room .bubble { bottom: auto; top: calc(100% + 10px); }
 body.view-3d .seat.low-room .bubble::after { bottom: auto; top: -6px; border-top: 0; border-bottom: 6px solid #fff8e1; }
 .opp-card .persona { color: var(--muted); font-size: calc(12.5px * var(--ui)); margin-top: 6px; font-style: italic; }
+
+/* jukebox "now playing" card, bottom right of the table */
+.now-playing {
+  position: absolute; right: 16px; bottom: 14px; z-index: 3; max-width: calc(300px * var(--ui));
+  background: linear-gradient(180deg, rgba(60,24,10,.9), rgba(30,12,6,.9)); border: 1px solid #ffb347; border-radius: 12px;
+  padding: 8px 14px; color: #ffe3b0; box-shadow: 0 0 18px rgba(255,160,60,.35);
+  opacity: 0; transform: translateY(8px); transition: opacity .5s, transform .5s; pointer-events: none;
+}
+.now-playing.show { opacity: 1; transform: none; }
+.now-playing .np-title { font-weight: 700; font-size: calc(14px * var(--ui)); }
+.now-playing .np-artist { font-size: calc(12px * var(--ui)); opacity: .75; }
+body.view-3d .bubble.crowd { background: #f3ead8; font-size: calc(13px * var(--ui)); font-weight: 600; max-width: calc(260px * var(--ui)); }
+body.view-3d .seat.patron-anchor { width: 0; height: 0; transform: none !important; }
+#btnMusic.off { opacity: .45; text-decoration: line-through; }
+.voice-cast { display: flex; flex-direction: column; gap: 6px; }
+.voice-row { display: grid; grid-template-columns: calc(120px * var(--ui)) 1fr auto; gap: 8px; align-items: center; }
+.voice-row select { width: 100%; min-width: 0; }
+.voice-who { font-weight: 600; }

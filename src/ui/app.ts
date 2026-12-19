@@ -54,6 +54,7 @@ export class App {
     $('btnLast').onclick = () => this.showLastTrick();
     $('btnTv').onclick = () => this.toggleTv();
     $('btnVoice').onclick = () => this.toggleVoice();
+    $('btnMusic').onclick = () => this.toggleMusic();
     $('sideTabs').querySelectorAll('button').forEach(b => {
       b.addEventListener('click', () => {
         this.sideTab = (b as HTMLElement).dataset.tab as 'log';
@@ -76,6 +77,8 @@ export class App {
     $('btnTv').classList.toggle('on', this.settings.display.size === 'tv');
     document.documentElement.style.setProperty('--speed', String(this.sf));
     $('btnVoice').textContent = this.settings.display.voice ? '🔊' : '🔇';
+    $('btnMusic').classList.toggle('off', this.settings.display.sound === 'off');
+    $('btnMusic').style.display = this.settings.display.view === '3d' ? '' : 'none';
     this.syncBar();
     this.render();
   }
@@ -96,9 +99,13 @@ export class App {
           voice: () => this.settings.display.voice,
           german: () => this.settings.display.german,
           chatter: () => this.settings.display.chatter,
+          sound: () => this.settings.display.sound,
+          barLife: () => this.settings.display.barLife,
+          voiceChoices: () => this.settings.display.voices ?? {},
         });
         if (!this.bar) { toast('3D isn’t available on this browser, so here’s the classic table.'); return; }
         document.body.classList.add('view-3d');
+        if (import.meta.env.DEV) (window as unknown as { __bar: unknown }).__bar = this.bar; // poke the bar from devtools
         const s = this.s;
         if (s) {
           // joining mid-hand: lay out what's already on the table
@@ -114,6 +121,15 @@ export class App {
       this.render();
     }
     this.bar?.setVoice(d.voice);
+    this.bar?.applySettings();
+  }
+
+  toggleMusic() {
+    const d = this.settings.display;
+    d.sound = d.sound === 'off' ? 'normal' : 'off';
+    this.saveSettings();
+    this.applyDisplay();
+    toast(d.sound === 'off' ? '🎵 Jukebox and bar noise off' : '🎵 Jukebox and bar noise on', 1400);
   }
 
   toggleVoice() {
@@ -391,6 +407,7 @@ export class App {
     const k = e.key.toLowerCase();
     if (k === 't' && !e.metaKey && !e.ctrlKey) { this.toggleTv(); return; }
     if (k === 'v' && !e.metaKey && !e.ctrlKey) { this.toggleVoice(); return; }
+    if (k === 'm' && !e.metaKey && !e.ctrlKey) { this.toggleMusic(); return; }
     const s = this.s;
     if (!s) return;
     if (k === 'h') this.hint();

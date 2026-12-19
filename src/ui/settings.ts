@@ -10,6 +10,7 @@ export type UiSize = 'normal' | 'large' | 'tv';
 export type TableView = '3d' | '2d';
 export type GermanLevel = 'off' | 'some' | 'lots';
 export type Chatter = 'quiet' | 'normal' | 'chatty';
+export type SoundLevel = 'off' | 'quiet' | 'normal';
 
 export interface Display {
   speed: Speed;
@@ -22,6 +23,12 @@ export interface Display {
   /** How often the regulars slip into Bavarian Schafkopf German. */
   german: GermanLevel;
   chatter: Chatter;
+  /** Jukebox music and bar noise. */
+  sound: SoundLevel;
+  /** Background patrons, darts, fights, the TV crowd. */
+  barLife: boolean;
+  /** Voice picked for each character, by voice name ('' = best available). */
+  voices: Record<string, string>;
   fourColor: boolean;
   highlightTrump: boolean;
   showLegal: boolean;
@@ -73,7 +80,7 @@ export function defaultSettings(): Settings {
     rules: { ...DEFAULT_RULES },
     opponents: DEFAULT_NAMES.map(name => ({ name, profile: { ...presetById('club').profile } })),
     display: {
-      speed: 'normal', size: 'normal', view: '3d', voice: true, german: 'some', chatter: 'normal', fourColor: false, highlightTrump: true, showLegal: true, autoPlaySingle: false,
+      speed: 'normal', size: 'normal', view: '3d', voice: true, german: 'some', chatter: 'normal', sound: 'normal', barLife: true, voices: {}, fourColor: false, highlightTrump: true, showLegal: true, autoPlaySingle: false,
       showPointsTaken: true, trumpTracker: false, confirmTrick: false,
     },
   };

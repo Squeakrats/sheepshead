@@ -27,6 +27,7 @@ export interface Look {
   nose: string;
   drink: Drink;
   lipstick?: string;
+  apron?: boolean;
 }
 
 const mats = new Map<string, THREE.MeshStandardMaterial>();
@@ -71,11 +72,68 @@ export const LOOKS: Record<string, Look> = {
   },
   bud: {
     skin: '#e2ad88', hair: '#9c9c9c', hairStyle: 'bald', hat: 'none', mustache: '#9c9c9c', glasses: false,
-    shirt: '#f4f1ea', pants: '#222', belly: 1.25, width: 1.12, nose: '#de7d6c', drink: 'none',
+    shirt: '#f4f1ea', pants: '#222', belly: 1.25, width: 1.12, nose: '#de7d6c', drink: 'none', apron: true,
   },
 };
 
-type Pose = 'rest' | 'reach' | 'cheer' | 'facepalm' | 'sip' | 'chin' | 'wipe' | 'deal';
+type Pose = 'rest' | 'reach' | 'cheer' | 'facepalm' | 'sip' | 'chin' | 'wipe' | 'deal' | 'shove' | 'throw' | 'wave' | 'point';
+
+/** sit: on a chair at the card table. stool: perched at the bar. stand: on their feet (and able to walk). */
+export type Posture = 'sit' | 'stool' | 'stand';
+const LIFT: Record<Posture, number> = { sit: 0, stool: 0.34, stand: 0.42 };
+
+export interface CharOpts { posture?: Posture; chair?: boolean; shadows?: boolean }
+
+// ---------------------------------------------------------------- random patrons
+
+const SKINS = ['#f2c9a5', '#e9b48f', '#d9a07c', '#c68863', '#8d5a3b', '#f6d2b5', '#eec0a0', '#a86f4c'];
+const HAIRS = ['#2b1d12', '#5a3c22', '#8a5a2b', '#c9a060', '#d9d6d2', '#7a6a5a', '#1a1a1a', '#a0522d'];
+const PANTS = ['#33465e', '#2a2a2a', '#3b3b46', '#4a3b2a', '#1f2a3a', '#5a5a4a'];
+const pickOf = <T>(a: T[], r: () => number) => a[Math.floor(r() * a.length)];
+
+/** A random Wisconsinite: flannel, blaze orange, team colors, a sweatshirt from the Dells. */
+export function randomLook(r: () => number = Math.random): Look {
+  const shirts: (() => THREE.Texture | string)[] = [
+    () => plaidTex(pickOf(['#a3161c', '#2f5fa8', '#1f5a3a', '#6b4a2a', '#5a2a6b'], r), '#111111', pickOf(['#ffcc66', '#9fc1ff', '#2b0b0b', '#ffffff'], r)),
+    () => pickOf(['#1f5a3a', '#f2b82e', '#ff6a00', '#8a1c1c', '#3b4a6b', '#6b6b6b', '#c43b3b'], r),
+    () => sweaterTex(pickOf(['#b3242e', '#1f5a3a', '#2f3f6b', '#6b4a2a'], r), pickOf(['#f2b82e', '#ffffff', '#1d5b34'], r)),
+    () => stripeShirt(r),
+  ];
+  const hat = pickOf<Hat>(['none', 'none', 'blaze', 'trucker', 'knit', 'trucker'], r);
+  const style = pickOf<HairStyle>(['short', 'short', 'curls', 'bald', 'mullet', 'braids'], r);
+  const female = style === 'curls' || style === 'braids' ? true : r() < 0.25;
+  const hair = pickOf(HAIRS, r);
+  return {
+    skin: pickOf(SKINS, r), hair, hairStyle: female && style === 'bald' ? 'curls' : style, hat,
+    hatColor: pickOf(['#1f5a3a', '#ff6a00', '#8a1c1c', '#2f5fa8', '#f2b82e', '#3a3a3a'], r),
+    hatColor2: pickOf(['#f2b82e', '#ffffff', '#1f5a3a'], r),
+    hatText: pickOf(['FISH', 'DEER', 'CHEESE', 'BEER', 'OPE', 'UFF DA', 'MOO', 'BRATS'], r),
+    beard: !female && r() < 0.35 ? hair : undefined,
+    mustache: !female && r() < 0.3 ? hair : undefined,
+    glasses: r() < 0.3,
+    shirt: pickOf(shirts, r)(),
+    pants: pickOf(PANTS, r),
+    belly: 0.9 + r() * 0.5,
+    width: 0.92 + r() * 0.25,
+    nose: pickOf(['#e7a58a', '#e0786a', '#d98a7a', '#eaa58f'], r),
+    drink: pickOf<Drink>(['beer', 'beer', 'can', 'oldfashioned', 'stein'], r),
+    lipstick: female && r() < 0.6 ? pickOf(['#b8434f', '#c4505e', '#a0304a'], r) : undefined,
+  };
+}
+
+function stripeShirt(r: () => number) {
+  // a hockey-style jersey: solid with a band across the chest
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = pickOf(['#1f5a3a', '#8a1c1c', '#2f3f6b'], r);
+  g.fillRect(0, 0, 64, 256);
+  g.fillStyle = pickOf(['#f2b82e', '#ffffff'], r);
+  g.fillRect(0, 96, 64, 28);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 export class Character {
   root = new THREE.Group();
@@ -104,11 +162,22 @@ export class Character {
   private poseUntil = 0;
   private reachLocal = new THREE.Vector3();
   private cardCount = 0;
+  private legs: { thigh: Limb; shin: Limb; foot: THREE.Mesh; s: number }[] = [];
+  posture: Posture;
+  private path: THREE.Vector3[] = [];
+  private pathDone: (() => void) | null = null;
+  private walkPhase = 0;
+  private heading = 0;
+  private headingTarget: number | null = null;
+  /** Carry the drink in hand (walking around) instead of leaving it on the table. */
+  carryDrink = false;
   thinking = false;
   readonly tweens = new Tweens();
 
-  constructor(public readonly look: Look, private standing = false) {
+  constructor(public readonly look: Look, private opts: CharOpts = {}) {
+    this.posture = opts.posture ?? 'sit';
     this.build();
+    if (opts.shadows === false) this.root.traverse(o => { o.castShadow = false; });
   }
 
   // ------------------------------------------------------------------ construction
@@ -118,12 +187,11 @@ export class Character {
     const skin = mat(L.skin, 0.65);
     const shirt = typeof L.shirt === 'string' ? mat(L.shirt, 0.9) : new THREE.MeshStandardMaterial({ map: L.shirt, roughness: 0.95 });
     const pants = mat(L.pants, 0.9);
-    const lift = this.standing ? 0.42 : 0;
     this.root.add(this.body);
-    this.body.position.y = lift;
+    this.body.position.y = LIFT[this.posture];
 
-    // chair (sitters only)
-    if (!this.standing) {
+    // chair for the card table
+    if (this.opts.chair ?? this.posture === 'sit') {
       const wood = mat('#4a2a12', 0.6);
       mesh(new THREE.BoxGeometry(0.46, 0.05, 0.44), wood, this.root, [0, 0.45, -0.02]);
       mesh(new THREE.BoxGeometry(0.46, 0.5, 0.04), wood, this.root, [0, 0.72, -0.25]);
@@ -131,23 +199,20 @@ export class Character {
       for (const [x, z] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.17], [0.2, 0.17]]) mesh(new THREE.BoxGeometry(0.04, 0.45, 0.04), wood, this.root, [x, 0.225, z]);
     }
 
-    // legs
+    // legs (posed every frame, so people can sit, perch and walk)
     for (const s of [-1, 1]) {
       const thigh = new Limb(0.07, pants, this.body);
       const shin = new Limb(0.06, pants, this.body);
-      const hip = new THREE.Vector3(0.1 * s, 0.5, 0.0);
-      const knee = this.standing ? new THREE.Vector3(0.1 * s, 0.05, 0.02) : new THREE.Vector3(0.12 * s, 0.52, 0.4);
-      const foot = this.standing ? new THREE.Vector3(0.1 * s, -0.38, 0.03) : new THREE.Vector3(0.13 * s, 0.07, 0.45);
-      thigh.span(hip, knee);
-      shin.span(knee, foot);
-      mesh(SPH_LO, mat('#2b1d12', 0.7), this.body, [foot.x, foot.y - 0.03, foot.z + 0.05], [0.06, 0.04, 0.11]);
+      const foot = mesh(SPH_LO, mat('#2b1d12', 0.7), this.body, undefined, [0.06, 0.04, 0.11]);
+      this.legs.push({ thigh, shin, foot, s });
     }
+    this.poseLegs();
 
     // torso + belly
     const w = L.width;
     mesh(new THREE.CapsuleGeometry(0.17, 0.32, 6, 16), shirt, this.body, [0, 0.8, 0], [w, 1, 0.8 * w]);
     mesh(SPH, shirt, this.body, [0, 0.68, 0.06 * L.belly], [0.18 * w * L.belly, 0.17 * L.belly, 0.16 * L.belly]);
-    if (L.hairStyle === 'bald') {
+    if (L.apron) {
       // bartender's apron
       mesh(new THREE.BoxGeometry(0.32, 0.4, 0.02), mat('#2d4a7a', 0.9), this.body, [0, 0.72, 0.11 + 0.15 * L.belly]);
     }
@@ -358,6 +423,30 @@ export class Character {
 
   private setPose(p: Pose, ms: number) { this.pose = p; this.poseUntil = this.t + ms / 1000; }
   cheer() { this.setPose('cheer', 1500); this.emote('happy', 2500); }
+  shove(ms = 900) { this.setPose('shove', ms); this.emote('mad', ms + 1500); }
+  throwDart() { this.setPose('throw', 700); }
+  wave(ms = 1600) { this.setPose('wave', ms); this.emote('happy', ms); }
+  point(ms = 1500) { this.setPose('point', ms); }
+  get busy() { return this.pose !== 'rest'; }
+
+  setPosture(p: Posture) { this.posture = p; }
+  setDrinkHome(v: THREE.Vector3) { this.drinkHome.copy(v); }
+
+  /** Walk along floor points (y ignored). Resolves on arrival. */
+  walk(points: THREE.Vector3[]) {
+    this.pathDone?.();
+    this.posture = 'stand';
+    this.path = points.map(p => p.clone().setY(0));
+    return new Promise<void>(r => { this.pathDone = r; });
+  }
+
+  get walking() { return this.path.length > 0; }
+
+  /** Turn the whole body to face a floor point. */
+  face(p: THREE.Vector3) {
+    this.headingTarget = Math.atan2(p.x - this.root.position.x, p.z - this.root.position.z);
+    this.lookWorld.set(p.x, 1.3, p.z);
+  }
   facepalm() { this.setPose('facepalm', 1600); this.emote('sad', 2600); }
   sip() { if (this.drink && this.pose === 'rest') this.setPose('sip', 1900); }
   wipe(ms: number) { this.setPose('wipe', ms); }
@@ -377,14 +466,72 @@ export class Character {
   // ------------------------------------------------------------------ animation
 
   private restHand(s: number) {
+    if (this.posture === 'stand') {
+      // arms at the sides, swinging when walking
+      const swing = this.walking ? Math.sin(this.walkPhase) * 0.14 * s : 0;
+      return new THREE.Vector3(0.25 * s * this.look.width, 0.6, 0.05 + swing);
+    }
     // left hand holds the cards up a bit; right rests on the table
     return s < 0 ? new THREE.Vector3(-0.1, 0.93, 0.32) : new THREE.Vector3(0.17, 0.8, 0.36);
+  }
+
+  private poseLegs() {
+    const walking = this.walking;
+    for (const { thigh, shin, foot, s } of this.legs) {
+      const hip = new THREE.Vector3(0.1 * s, 0.5, 0);
+      let knee: THREE.Vector3, ft: THREE.Vector3;
+      if (this.posture === 'sit') {
+        knee = new THREE.Vector3(0.12 * s, 0.52, 0.4);
+        ft = new THREE.Vector3(0.13 * s, 0.07, 0.45);
+      } else if (this.posture === 'stool') {
+        knee = new THREE.Vector3(0.12 * s, 0.5, 0.36);
+        ft = new THREE.Vector3(0.13 * s, 0.0, 0.38);
+      } else {
+        const ph = this.walkPhase + (s > 0 ? Math.PI : 0);
+        const stride = walking ? Math.sin(ph) * 0.17 : 0;
+        const lift = walking ? Math.max(0, Math.cos(ph)) * 0.07 : 0;
+        ft = new THREE.Vector3(0.1 * s, -0.38 + lift, 0.03 + stride);
+        knee = new THREE.Vector3(0.1 * s, 0.06 + lift * 0.6, 0.06 + stride * 0.55 + (walking ? 0.03 : 0));
+      }
+      thigh.span(hip, knee);
+      shin.span(knee, ft);
+      foot.position.set(ft.x, ft.y - 0.03, ft.z + 0.05);
+    }
+  }
+
+  private walkStep(dt: number) {
+    if (!this.path.length) return;
+    const pos = this.root.position;
+    const next = this.path[0];
+    const dx = next.x - pos.x, dz = next.z - pos.z;
+    const dist = Math.hypot(dx, dz);
+    const speed = 1.0;
+    if (dist < 0.04) {
+      this.path.shift();
+      if (!this.path.length) { const d = this.pathDone; this.pathDone = null; d?.(); }
+      return;
+    }
+    const step = Math.min(dist, speed * dt);
+    pos.x += (dx / dist) * step;
+    pos.z += (dz / dist) * step;
+    this.headingTarget = Math.atan2(dx, dz);
+    this.walkPhase += dt * 8.5;
+    this.lookWorld.set(pos.x + dx * 3, 1.35, pos.z + dz * 3);
   }
 
   update(dt: number) {
     this.t += dt;
     this.tweens.update(dt);
     const t = this.t;
+    this.walkStep(dt);
+    if (this.headingTarget !== null) {
+      let d = this.headingTarget - this.heading;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.heading += d * (1 - Math.exp(-8 * dt));
+      this.root.rotation.set(0, this.heading, 0);
+    }
+    this.body.position.y = damp(this.body.position.y, LIFT[this.posture], 6, dt);
+    this.poseLegs();
     if (this.pose !== 'rest' && t > this.poseUntil) this.pose = 'rest';
     if (this.talking && t > this.talkUntil) this.talking = false;
     if (this.emotion !== 'neutral' && t > this.emotionUntil) this.emotion = 'neutral';
@@ -393,14 +540,20 @@ export class Character {
     const breathe = Math.sin(t * 1.6) * 0.006;
     this.body.scale.y = 1 + breathe;
     this.body.rotation.z = Math.sin(t * 0.5) * 0.015;
+    this.body.rotation.x = damp(this.body.rotation.x, this.pose === 'shove' ? 0.25 : this.walking ? 0.06 : 0, 8, dt);
 
     // arm targets by pose
     const L = this.armL.target, R = this.armR.target;
     L.copy(this.restHand(-1));
     R.copy(this.restHand(1));
-    if (this.cardCount === 0) L.set(-0.17, 0.8, 0.36);
+    if (this.cardCount === 0 && this.posture !== 'stand') L.set(-0.17, 0.8, 0.36);
     const k = Math.sin(t * 9);
+    const pk = 1 - Math.max(0, this.poseUntil - t) / 0.7; // 0..1 through a short pose
     switch (this.pose) {
+      case 'shove': L.set(-0.16, 1.05, 0.5); R.set(0.16, 1.05, 0.5); break;
+      case 'throw': R.set(0.22, 1.35, pk < 0.45 ? -0.08 : 0.42); break;
+      case 'wave': R.set(0.3, 1.5, 0.15 + Math.sin(t * 12) * 0.06); break;
+      case 'point': R.set(0.12, 1.25, 0.5); break;
       case 'reach': R.copy(this.reachLocal); break;
       case 'cheer': L.set(-0.26, 1.55 + k * 0.03, 0.12); R.set(0.26, 1.55 - k * 0.03, 0.12); break;
       case 'facepalm': R.set(0.03, 1.27, 0.17); break;
@@ -427,7 +580,8 @@ export class Character {
     // the drink follows the hand when sipping
     if (this.drink) {
       const sipping = this.pose === 'sip';
-      const want = sipping ? this.armR.cur.clone().add(new THREE.Vector3(-0.02, -0.06 + this.body.position.y, 0.03)) : this.drinkHome;
+      const inHand = sipping || (this.carryDrink && this.posture === 'stand' && this.pose === 'rest');
+      const want = inHand ? this.armR.cur.clone().add(new THREE.Vector3(-0.02, -0.06 + this.body.position.y, 0.03)) : this.drinkHome;
       dampVec(this.drink.position, want, sipping ? 10 : 12, dt);
       this.drink.rotation.x = damp(this.drink.rotation.x, sipping && t > this.poseUntil - 1.2 && t < this.poseUntil - 0.4 ? -0.9 : 0, 8, dt);
     }
@@ -477,7 +631,9 @@ export class Character {
   /** Lay the root at a seat, facing a point. */
   place(pos: THREE.Vector3, face: THREE.Vector3) {
     this.root.position.copy(pos);
-    this.root.lookAt(face.x, pos.y, face.z);
+    this.heading = Math.atan2(face.x - pos.x, face.z - pos.z);
+    this.headingTarget = this.heading;
+    this.root.rotation.set(0, this.heading, 0);
     this.lookWorld.copy(face).setY(0.9);
   }
 

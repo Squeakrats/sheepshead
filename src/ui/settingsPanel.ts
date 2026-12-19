@@ -6,7 +6,8 @@ import { PERSONA_BLURB, SEAT_PERSONA } from '../bar/banter';
 import type { App } from './app';
 import { el } from './cardView';
 import { esc, openModal } from './dom';
-import { Chatter, Display, GermanLevel, Speed, TableView, UiSize, defaultSettings } from './settings';
+import { Chatter, Display, GermanLevel, SoundLevel, Speed, TableView, UiSize, defaultSettings } from './settings';
+import type { Persona } from '../bar/banter';
 
 type Tab = 'opponents' | 'rules' | 'display';
 let lastTab: Tab = 'opponents';
@@ -213,6 +214,11 @@ function displayPane(app: App, pane: HTMLElement) {
   pane.append(formRow('Chatter', 'How much the regulars talk.', seg<Chatter>(d.chatter, [
     ['quiet', 'Quiet'], ['normal', 'Normal'], ['chatty', 'Won’t shut up'],
   ], v => { d.chatter = v; save(); })));
+  pane.append(formRow('Jukebox & bar noise', 'Music from the jukebox (click it to pick a song), crowd murmur, the door bell, darts.', seg<SoundLevel>(d.sound, [
+    ['off', 'Off'], ['quiet', 'Quiet'], ['normal', 'Normal'],
+  ], v => { d.sound = v; save(); })));
+  pane.append(formRow('Bar life', 'Other patrons coming and going, darts, the game on TV, and the occasional shoving match.', toggle(d.barLife, v => { d.barLife = v; save(); })));
+  voicesSection(app, pane, save);
   pane.append(formRow('Screen size', 'Bigger text and cards. Use TV when playing from across the room.', seg<UiSize>(d.size, [
     ['normal', 'Normal'], ['large', 'Large'], ['tv', '📺 TV'],
   ], v => { d.size = v; save(); })));
@@ -240,4 +246,53 @@ function displayPane(app: App, pane: HTMLElement) {
     displayPane(app, pane);
   };
   pane.append(formRow('Defaults', 'Restore default opponents, rules and display options.', reset));
+}
+
+// ------------------------------------------------------------------ voices
+
+const VOICE_CAST: { persona: Persona; seat: number; label: string }[] = [
+  { persona: 'greta', seat: 1, label: '' }, { persona: 'otto', seat: 2, label: '' },
+  { persona: 'helga', seat: 3, label: '' }, { persona: 'lars', seat: 4, label: '' },
+  { persona: 'bud', seat: 5, label: 'Bud (bartender)' },
+];
+
+function voicesSection(app: App, pane: HTMLElement, save: () => void) {
+  const d = app.settings.display;
+  d.voices ??= {};
+  const box = el('div', 'voice-cast');
+  pane.append(formRow('Who sounds like who', 'Pick a voice for each character and press ▶ to hear it. The best-sounding installed voices are listed first.', box));
+  const render = () => {
+    box.innerHTML = '';
+    const bar = app.bar;
+    if (!bar) { box.append(el('div', 'hint', 'Switch the table to 🍺 3D tavern to set voices.')); return; }
+    const en = bar.voiceList('en');
+    const de = bar.voiceList('de');
+    if (!en.length) {
+      box.append(el('div', 'hint', 'This browser hasn’t listed any voices yet. Try again in a moment, or use Chrome, Edge or Safari.'));
+      return;
+    }
+    const row = (label: string, key: string, list: { name: string; lang: string }[], persona: Persona, lang: 'en' | 'de') => {
+      const r = el('div', 'voice-row');
+      const sel = el('select') as HTMLSelectElement;
+      const auto = bar.voiceInUse(persona, lang);
+      sel.innerHTML = `<option value="">Automatic${auto && !d.voices[key] ? ` (${esc(auto)})` : ''}</option>` +
+        list.map(v => `<option value="${esc(v.name)}"${d.voices[key] === v.name ? ' selected' : ''}>${esc(v.name)} · ${esc(v.lang)}${/premium|enhanced|natural|neural/i.test(v.name) ? ' ★' : ''}</option>`).join('');
+      sel.onchange = () => { if (sel.value) d.voices[key] = sel.value; else delete d.voices[key]; save(); };
+      const play = el('button', 'btn ghost sm', '▶');
+      play.title = 'Hear it';
+      play.onclick = () => { save(); bar.previewVoice(persona, lang); };
+      r.append(el('span', 'voice-who', esc(label)), sel, play);
+      box.append(r);
+    };
+    for (const c of VOICE_CAST) row(c.label || app.settings.opponents[c.seat - 1].name, c.persona, en, c.persona, 'en');
+    if (de.length) row('German lines', 'german', de, 'helga', 'de');
+    const tip = /Mac/.test(navigator.platform)
+      ? 'Tip: better voices are free. On a Mac: System Settings → Accessibility → Spoken Content → System Voice → Manage Voices, then add the “Premium” or “Enhanced” English (US) and German voices. Reload this page after.'
+      : /Win/.test(navigator.platform)
+        ? 'Tip: Microsoft Edge has the most natural voices (“Online (Natural)”). On Windows you can also add voices in Settings → Time & language → Speech.'
+        : 'Tip: Chrome and Edge include extra online voices; Edge’s “Natural” ones sound best.';
+    box.append(el('div', 'hint', tip));
+  };
+  render();
+  app.bar?.onVoicesLoaded(render);
 }
