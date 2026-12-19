@@ -406,7 +406,7 @@ export class App {
     const chips: string[] = [];
     chips.push(`<span class="chip">Hand <b>${this.session.handNo}</b></span>`);
     const mode = s.leasters ? 'Leasters' : r.partnerMode === 'calledAce' ? 'Called Ace' : r.partnerMode === 'jackOfDiamonds' ? 'Jack of Diamonds' : 'Picker alone';
-    chips.push(`<span class="chip">${mode}</span>`);
+    chips.push(`<span class="chip${s.leasters ? '' : ' wide-only'}">${mode}</span>`);
     if (s.multiplier > 1) chips.push(`<span class="chip hot">×${s.multiplier} doubler</span>`);
     if (s.picker >= 0) chips.push(`<span class="chip">Picker <b>${esc(this.name(s.picker))}</b></span>`);
     if (s.phase === 'play' && !s.leasters && s.picker >= 0) {
@@ -496,7 +496,7 @@ export class App {
     } else if (myTurn && s.phase === 'bury') {
       mode = 'bury';
       const pts = sumPoints([...this.burySel]);
-      bar.append(el('div', 'prompt', `Select <b>2 cards to bury</b> (${this.burySel.size}/2) — buried points count for you${this.burySel.size ? `: <b>${pts}</b>` : ''}`));
+      bar.append(el('div', 'prompt', `Select <b>2 cards to bury</b> (${this.burySel.size}/2)<span class="wide-only"> — buried points count for you${this.burySel.size ? `: <b>${pts}</b>` : ''}</span>`));
       const b = el('button', 'btn gold big', 'Bury');
       b.disabled = this.burySel.size !== 2;
       b.onclick = () => { const c = [...this.burySel] as [CardId, CardId]; this.act({ type: 'bury', cards: c }); };
