@@ -187,6 +187,7 @@ function rulesPane(app: App, pane: HTMLElement) {
   pane.append(formRow('Schneider', 'Losing side with 30 points or fewer pays double.', toggle(r.schneider, v => { r.schneider = v; save(); })));
   pane.append(formRow('Schwarz', 'Losing side that takes no tricks pays triple.', toggle(r.schwarz, v => { r.schwarz = v; save(); })));
   pane.append(formRow('Picker loses double', 'A losing picker team pays twice the value (“bump”).', toggle(r.doubleOnBump, v => { r.doubleOnBump = v; save(); })));
+  pane.append(formRow('Crack & recrack', 'Before the first lead, one defender may crack to double the stakes. The picker may then recrack to double them again.', toggle(r.crack, v => { r.crack = v; save(); })));
 }
 
 // ------------------------------------------------------------------ display

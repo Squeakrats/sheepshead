@@ -1,8 +1,8 @@
 // AI entry point: picks an action for `seat`, shaped by its profile.
 
 import { CardId } from '../engine/cards';
-import { Action, HandState, callOptions, canPass, legalPlays } from '../engine/game';
-import { BuryOption, heuristicPick, rankBuryCalls, rankCalls, scorePlays } from './heuristic';
+import { Action, HandState, callOptions, canCrack, canPass, legalPlays } from '../engine/game';
+import { BuryOption, gauss, handStrength, heuristicPick, rankBuryCalls, rankCalls, scorePlays } from './heuristic';
 import { AIProfile } from './profile';
 import { mcEvaluate } from './search';
 import { buildView } from './view';
@@ -31,6 +31,7 @@ export function decide(s: HandState, seat: number, p: AIProfile, rng: () => numb
     case 'pick': return { action: decidePick(s, seat, p, rng) };
     case 'bury': return { action: decideBury(s, p, rng) };
     case 'call': return { action: decideCall(s, p, rng) };
+    case 'crack': case 'recrack': return { action: decideCrack(s, seat, p, rng) };
     case 'play': return decidePlay(s, seat, p, rng);
     default: throw new Error('no decision in phase ' + s.phase);
   }
@@ -89,6 +90,17 @@ function decideCall(s: HandState, p: AIProfile, rng: () => number): Action {
     return { type: 'call', card: opts[adj.indexOf(Math.max(...adj))] };
   }
   return { type: 'call', card: rankCalls(s, p, rng)[0].call };
+}
+
+/**
+ * Crack / recrack on hand strength: over ~800 simulated hands it predicted who comes out ahead
+ * better than lookahead did. Cracking breaks even near 6, recracking (against a cracker) near 10.
+ */
+function decideCrack(s: HandState, seat: number, p: AIProfile, rng: () => number): Action {
+  if (s.phase === 'crack' && !canCrack(s, seat)) return { type: 'crack', yes: false };
+  const need = (s.phase === 'crack' ? 6.6 : 10) - p.pickAggression;
+  const noise = gauss(rng) * (1 - p.buryQuality) * 1.1;
+  return { type: 'crack', yes: handStrength(s.hands[seat]) + noise >= need };
 }
 
 function decidePlay(s: HandState, seat: number, p: AIProfile, rng: () => number): Decision {

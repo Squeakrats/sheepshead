@@ -25,6 +25,9 @@ export function openRules(settings: Settings) {
     the partner can't throw the ace away beforehand, and the picker can't throw away their last hold card.
     The picker may also go alone for double stakes.<br>
     <b>Jack of Diamonds:</b> whoever holds the J♦ is the partner.</p>
+    ${settings.rules.crack ? `<h3>Crack and recrack</h3>
+    <p>Once the picker has buried, any defender may <b>crack</b> before the first lead, which doubles what the hand is worth.
+    Only one player can crack, and the picker's partner can't. The picker may answer with a <b>recrack</b>, doubling it again (×4).</p>` : ''}
     <h3>Play</h3>
     <p>The player left of the dealer leads. You must follow the suit led (trump counts as one suit). If you can't, play anything —
     including trump. Highest trump wins, otherwise the highest card of the led suit. The trick winner leads next.</p>
@@ -36,7 +39,7 @@ export function openRules(settings: Settings) {
     <p>If everyone passes (with the Leasters rule), each player plays for themselves and the player with the <b>fewest</b> points who
     took at least one trick wins. The blind goes to whoever takes the last trick.</p>
     <h3>Shortcuts</h3>
-    <p><kbd>1</kbd>–<kbd>8</kbd> play a card · <kbd>P</kbd> pick · <kbd>X</kbd> pass · <kbd>H</kbd> hint · <kbd>L</kbd> last trick · <kbd>Space</kbd> continue</p>`;
+    <p><kbd>1</kbd>–<kbd>8</kbd> play a card · <kbd>P</kbd> pick · <kbd>X</kbd> pass · <kbd>C</kbd> crack · <kbd>H</kbd> hint · <kbd>L</kbd> last trick · <kbd>Space</kbd> continue</p>`;
   const line = body.querySelector('#trumpLine')!;
   for (const c of TRUMP_ORDER) {
     const ce = cardEl(c, { highlightTrump: true });

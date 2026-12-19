@@ -134,6 +134,7 @@ body.size-large .seat.s2, body.size-large .seat.s3, body.size-tv .seat.s2, body.
 .badge.dealer { color: #cfe7ff; border-color: #3d6489; background: #14273a; }
 .badge.picker { color: #2a1d02; background: var(--gold); border-color: #f7e3a5; font-weight: 700; }
 .badge.partner { color: #04140d; background: var(--accent); border-color: #9cf0d2; font-weight: 700; }
+.badge.crack { color: #2a0505; background: #ff8d8d; border-color: #ffb3b3; font-weight: 700; }
 .badge.tricks { color: var(--text); }
 .minis { display: flex; height: calc(var(--mini-w) * 1.42); }
 .minis .card { width: var(--mini-w); height: calc(var(--mini-w) * 1.42); margin-left: calc(var(--mini-w) * -0.62); border-radius: 4px; }

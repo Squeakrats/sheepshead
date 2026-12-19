@@ -21,6 +21,8 @@ export interface Rules {
   schwarz: boolean;
   /** A losing picker team pays double. */
   doubleOnBump: boolean;
+  /** Before the first lead a defender may crack (double the stakes), and the picker may recrack (double again). */
+  crack: boolean;
 }
 
 export const DEFAULT_RULES: Rules = {
@@ -31,9 +33,10 @@ export const DEFAULT_RULES: Rules = {
   schneider: true,
   schwarz: true,
   doubleOnBump: true,
+  crack: true,
 };
 
-export type Phase = 'pick' | 'bury' | 'call' | 'play' | 'done';
+export type Phase = 'pick' | 'bury' | 'call' | 'crack' | 'recrack' | 'play' | 'done';
 
 export interface Play { seat: number; card: CardId }
 export interface Trick { leader: number; plays: Play[]; winner: number; points: number }
@@ -72,6 +75,9 @@ export interface HandState {
   /** True partner seat (hidden information!), -1 if none. */
   partner: number;
   partnerRevealed: boolean;
+  /** Defender who cracked, -1 if nobody did. */
+  cracker: number;
+  recracked: boolean;
   leasters: boolean;
   passes: number;
   tricks: Trick[];
@@ -88,6 +94,8 @@ export type Action =
   | { type: 'pass' }
   | { type: 'bury'; cards: [CardId, CardId] }
   | { type: 'call'; card: CardId | null }
+  /** Answer to "crack?" (defenders) or "recrack?" (picker). */
+  | { type: 'crack'; yes: boolean }
   | { type: 'play'; card: CardId };
 
 export const nextSeat = (s: number) => (s + 1) % NUM_PLAYERS;
@@ -110,7 +118,7 @@ export function fromDeal(
     phase: 'pick',
     turn: nextSeat(dealer),
     picker: -1, buried: [], called: null, alone: false, partner: -1, partnerRevealed: false,
-    leasters: false, passes: 0,
+    cracker: -1, recracked: false, leasters: false, passes: 0,
     tricks: [], trick: [], leader: nextSeat(dealer), calledSuitLed: false,
     taken: [0, 0, 0, 0, 0], trickCount: [0, 0, 0, 0, 0], result: null,
   };
@@ -206,6 +214,12 @@ export function canPass(s: HandState): boolean {
   return !(s.rules.noPick === 'forcedPick' && s.turn === s.dealer);
 }
 
+/** Only the picker's opponents may crack. (The secret partner is still asked, so the order gives nothing away.) */
+export const canCrack = (s: HandState, seat: number) => s.phase === 'crack' && !isPickerTeam(s, seat);
+
+/** What the hand is worth: carried-over doublers times any crack and recrack. */
+export const stakes = (s: HandState) => s.multiplier * (s.cracker < 0 ? 1 : s.recracked ? 4 : 2);
+
 export function legalActions(s: HandState): Action[] {
   switch (s.phase) {
     case 'pick': return canPass(s) ? [{ type: 'pick' }, { type: 'pass' }] : [{ type: 'pick' }];
@@ -217,12 +231,21 @@ export function legalActions(s: HandState): Action[] {
       return out;
     }
     case 'call': return callOptions(s).map(card => ({ type: 'call', card }));
+    case 'crack': return canCrack(s, s.turn) ? [{ type: 'crack', yes: true }, { type: 'crack', yes: false }] : [{ type: 'crack', yes: false }];
+    case 'recrack': return [{ type: 'crack', yes: true }, { type: 'crack', yes: false }];
     case 'play': return legalPlays(s, s.turn).map(card => ({ type: 'play', card }));
     default: return [];
   }
 }
 
 // ---------------------------------------------------------------- transitions
+
+/** The picker is done: offer the crack going around from their left, or go straight to play. */
+function finishBidding(s: HandState) {
+  if (!s.rules.crack) { startPlay(s); return; }
+  s.phase = 'crack';
+  s.turn = nextSeat(s.picker);
+}
 
 function startPlay(s: HandState) {
   s.phase = 'play';
@@ -265,7 +288,7 @@ export function applyAction(s: HandState, a: Action): void {
       s.buried = [a1, a2];
       if (s.rules.partnerMode === 'alone') {
         s.alone = true;
-        startPlay(s);
+        finishBidding(s);
       } else {
         s.phase = 'call';
       }
@@ -282,7 +305,25 @@ export function applyAction(s: HandState, a: Action): void {
         s.partner = s.hands.findIndex(h => h.includes(a.card!));
         if (s.partner < 0) s.alone = true; // defensive; should not happen
       }
-      startPlay(s);
+      finishBidding(s);
+      return;
+    }
+    case 'crack': {
+      if (s.phase === 'recrack') {
+        s.recracked = a.yes;
+        startPlay(s);
+        return;
+      }
+      if (s.phase !== 'crack') throw new Error('not crack phase');
+      if (a.yes) {
+        if (!canCrack(s, s.turn)) throw new Error('only defenders may crack');
+        s.cracker = s.turn;
+        s.phase = 'recrack';
+        s.turn = s.picker;
+        return;
+      }
+      s.turn = nextSeat(s.turn);
+      if (s.turn === s.picker) startPlay(s);
       return;
     }
     case 'play': {
@@ -350,7 +391,7 @@ function normalResult(s: HandState): HandResult {
   r.schwarz = s.rules.schwarz && loserTricks === 0;
   r.schneider = s.rules.schneider && loserPts <= 30;
   let v = r.schwarz ? 3 : r.schneider ? 2 : 1;
-  v *= s.multiplier;
+  v *= stakes(s);
   if (!r.won && s.rules.doubleOnBump) v *= 2;
   r.value = v;
   const sign = r.won ? 1 : -1;
@@ -361,7 +402,7 @@ function normalResult(s: HandState): HandResult {
   }
   const who = s.alone ? 'Picker (alone)' : 'Picker & partner';
   const how = r.schwarz ? ' — schwarz!' : r.schneider ? ' — schneider!' : '';
-  r.note = `${who} ${r.won ? 'won' : 'lost'} with ${pts} points${how}`;
+  r.note = `${who} ${r.won ? 'won' : 'lost'} with ${pts} points${how}${s.cracker < 0 ? '' : s.recracked ? ' (recracked ×4)' : ' (cracked ×2)'}`;
   return r;
 }
 

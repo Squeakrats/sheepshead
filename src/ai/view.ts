@@ -121,7 +121,7 @@ function inferPartner(s: HandState, me: number, voids: Record<EffSuit, boolean>[
   const pc = partnerCard(s);
   const suit: EffSuit | null = pc ? INFO[pc].eff : null;
   for (let i = 0; i < NUM_PLAYERS; i++) {
-    if (i === me || i === s.picker) continue;
+    if (i === me || i === s.picker || i === s.cracker) continue; // only defenders crack
     w[i] = 1;
     // Out of the called suit before it was led => can't hold the called card.
     if (suit && voids[i][suit] && (s.rules.partnerMode !== 'calledAce' || !s.calledSuitLed)) w[i] = 0;
@@ -153,7 +153,7 @@ function inferPartner(s: HandState, me: number, voids: Record<EffSuit, boolean>[
   const tot = w.reduce((a, b) => a + b, 0);
   if (tot <= 0) {
     // Inconsistent read (e.g. forgotten info) → uniform among candidates
-    const cands = [0, 1, 2, 3, 4].filter(i => i !== me && i !== s.picker);
+    const cands = [0, 1, 2, 3, 4].filter(i => i !== me && i !== s.picker && i !== s.cracker);
     return w.map((_, i) => (cands.includes(i) ? 1 / cands.length : 0));
   }
   return w.map(x => x / tot);

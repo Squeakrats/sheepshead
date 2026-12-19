@@ -2,7 +2,7 @@
 
 import { CardId, INFO, SUIT_NAME, TRUMP_ORDER, cardName, sortHand, sumPoints } from '../engine/cards';
 import {
-  Action, HandState, NUM_PLAYERS, callOptions, canPass, isPickerTeam, legalPlays, applyAction, newHand,
+  Action, applyAction, callOptions, canCrack, canPass, HandState, isPickerTeam, legalPlays, newHand, NUM_PLAYERS, stakes,
 } from '../engine/game';
 import { presetById, AIProfile } from '../ai/profile';
 import { AIClient } from './aiClient';
@@ -145,8 +145,13 @@ export class App {
     while (s.phase !== 'done') {
       const seat = s.turn;
       let action: Action;
-      if (seat === 0) {
+      if (s.phase === 'crack' && !canCrack(s, seat)) {
+        action = { type: 'crack', yes: false }; // the secret partner can't crack; move on without giving it away
+      } else if (seat === 0) {
         action = await this.humanAction();
+      } else if (s.phase === 'crack') {
+        // No "thinking" dots or turn highlight here, so a skipped partner looks like everyone else.
+        action = (await this.ai.decide(s, seat, this.settings.opponents[seat - 1].profile)).action;
       } else {
         this.thinking = seat;
         this.renderSeats();
@@ -245,6 +250,21 @@ export class App {
         await this.wait(1300, token);
         break;
       }
+      case 'crack': {
+        const re = s.phase === 'recrack';
+        applyAction(s, a);
+        this.render();
+        if (a.yes) {
+          this.bubble(seat, re ? 'Recrack!' : 'Crack!', 1800);
+          this.log(`${this.nameB(seat)} ${re ? 'recracks' : 'cracks'}! The hand is worth <b>×${stakes(s)}</b>.`, 'good');
+          this.center(`${this.name(seat)} ${re ? 'recracks' : 'cracks'}! ×${stakes(s)}`, 1500);
+          await this.wait(1500, token);
+        } else if (re) {
+          this.bubble(seat, 'No recrack');
+          await this.wait(700, token);
+        }
+        break;
+      }
       case 'play': {
         const wasRevealed = s.partnerRevealed;
         applyAction(s, a);
@@ -337,6 +357,9 @@ export class App {
     else if (this.humanResolve && s.phase === 'pick') {
       if (k === 'p') this.act({ type: 'pick' });
       if (k === 'x' && canPass(s)) this.act({ type: 'pass' });
+    } else if (this.humanResolve && (s.phase === 'crack' || s.phase === 'recrack') && !e.metaKey && !e.ctrlKey) {
+      if (k === 'c') this.act({ type: 'crack', yes: true });
+      if (k === 'x') this.act({ type: 'crack', yes: false });
     } else if (this.humanResolve && s.phase === 'play' && /^[1-8]$/.test(k)) {
       const hand = sortHand(s.hands[0]);
       const c = hand[Number(k) - 1];
@@ -349,7 +372,8 @@ export class App {
     if (!s || !this.humanResolve) { toast('Hints are available on your turn.'); return; }
     const btn = $('btnHint') as HTMLButtonElement;
     btn.disabled = true;
-    btn.textContent = '💡 Thinking…';
+    const label = btn.innerHTML;
+    btn.textContent = '💡 …';
     try {
       const d = await this.hintAi.decide(s, 0, HINT_PROFILE);
       if (this.s !== s || !this.humanResolve) return;
@@ -364,11 +388,14 @@ export class App {
         toast(`Grandmaster would bury ${cs(a.cards[0])} ${cs(a.cards[1])}`);
       } else if (a.type === 'call') {
         toast(a.card ? `Grandmaster would call the ${cs(a.card)}` : 'Grandmaster would go alone!');
+      } else if (a.type === 'crack') {
+        const word = s.phase === 'recrack' ? 'recrack' : 'crack';
+        toast(`Grandmaster would ${a.yes ? `<b>${word}</b>!` : `not ${word}.`}`);
       }
       this.render();
     } finally {
       btn.disabled = false;
-      btn.textContent = '💡 Hint';
+      btn.innerHTML = label;
     }
   }
 
@@ -409,7 +436,8 @@ export class App {
     chips.push(`<span class="chip${s.leasters ? '' : ' wide-only'}">${mode}</span>`);
     if (s.multiplier > 1) chips.push(`<span class="chip hot">×${s.multiplier} doubler</span>`);
     if (s.picker >= 0) chips.push(`<span class="chip">Picker <b>${esc(this.name(s.picker))}</b></span>`);
-    if (s.phase === 'play' && !s.leasters && s.picker >= 0) {
+    if (s.cracker >= 0) chips.push(`<span class="chip hot wide-only">${s.recracked ? 'Recracked ×4' : 'Cracked ×2'}</span>`);
+    if (['crack', 'recrack', 'play'].includes(s.phase) && !s.leasters && s.picker >= 0) {
       if (s.alone) chips.push('<span class="chip hot">Alone</span>');
       else if (s.called) chips.push(`<span class="chip">Called ${cs(s.called)}${s.partnerRevealed ? ` → <b>${esc(this.name(s.partner))}</b>` : ''}</span>`);
     }
@@ -421,7 +449,9 @@ export class App {
     const s = this.s!;
     const b: string[] = [];
     if (seat === s.dealer) b.push('<span class="badge dealer">Dealer</span>');
-    if (seat === s.picker) b.push(`<span class="badge picker">${s.alone && s.phase === 'play' ? 'Picker · alone' : 'Picker'}</span>`);
+    if (seat === s.picker) b.push(`<span class="badge picker">${s.alone && s.phase !== 'done' ? 'Picker · alone' : 'Picker'}</span>`);
+    if (seat === s.cracker) b.push('<span class="badge crack" title="Cracked"><span class="wide-only">Crack </span>×2</span>');
+    if (seat === s.picker && s.recracked) b.push('<span class="badge crack" title="Recracked"><span class="wide-only">Recrack </span>×4</span>');
     const revealedPartner = !s.alone && s.partner === seat && (s.partnerRevealed || seat === 0 || s.phase === 'done');
     if (revealedPartner && s.partner >= 0) b.push('<span class="badge partner">Partner</span>');
     if (s.phase === 'play' || s.phase === 'done') {
@@ -448,7 +478,7 @@ export class App {
         root.append(node);
       }
       const opp = this.settings.opponents[seat - 1];
-      node.classList.toggle('turn', s.turn === seat && s.phase !== 'done');
+      node.classList.toggle('turn', s.turn === seat && s.phase !== 'done' && s.phase !== 'crack');
       const av = node.querySelector<HTMLElement>('.avatar')!;
       av.textContent = (opp.name.trim()[0] ?? '?').toUpperCase();
       av.style.background = AVATAR_COLORS[seat];
@@ -510,6 +540,16 @@ export class App {
         btn.onclick = () => this.act({ type: 'call', card: o });
         bar.append(btn);
       }
+    } else if (myTurn && (s.phase === 'crack' || s.phase === 'recrack')) {
+      const re = s.phase === 'recrack';
+      bar.append(el('div', 'prompt', re ? `${this.nameB(s.cracker)} cracked!` : `Crack ${this.nameB(s.picker)}?`));
+      const yes = el('button', 'btn danger big', re ? 'Recrack ×4' : 'Crack ×2');
+      yes.onclick = () => this.act({ type: 'crack', yes: true });
+      const no = el('button', 'btn ghost big', 'No');
+      no.onclick = () => this.act({ type: 'crack', yes: false });
+      bar.append(yes, no);
+    } else if (s.phase === 'crack') {
+      bar.append(el('div', 'prompt', 'Anyone want to crack?'));
     } else if (myTurn && s.phase === 'play') {
       mode = 'play';
       legal = legalPlays(s, 0);
@@ -519,7 +559,7 @@ export class App {
       if (s.leasters) msg += ' · <b>Leasters</b>: take the fewest points';
       bar.append(el('div', 'prompt', msg));
     } else if (s.phase !== 'done' && s.turn !== 0) {
-      const what = s.phase === 'pick' ? 'to pick or pass' : s.phase === 'bury' ? 'to bury' : s.phase === 'call' ? 'to call' : '';
+      const what = s.phase === 'pick' ? 'to pick or pass' : s.phase === 'bury' ? 'to bury' : s.phase === 'call' ? 'to call' : s.phase === 'recrack' ? 'to recrack or not' : '';
       bar.append(el('div', 'prompt', `Waiting for ${this.nameB(s.turn)} ${what}…`));
     }
 
@@ -672,7 +712,7 @@ export class App {
       const iWon = mine ? r.won : !r.won;
       headline = iWon ? 'You win!' : 'You lose';
       const team = s.alone ? `${this.name(s.picker)} went alone` : `${this.name(s.picker)} picked with ${this.name(s.partner)} (${s.called === 'JD' ? 'J♦' : cardName(s.called!)})`;
-      sub = `${team}. ${r.won ? 'Picker team' : 'Defenders'} won${r.schwarz ? ' — schwarz!' : r.schneider ? ' — schneider!' : ''}.`;
+      sub = `${team}. ${r.won ? 'Picker team' : 'Defenders'} won${r.schwarz ? ' — schwarz!' : r.schneider ? ' — schneider!' : ''}.${s.cracker < 0 ? '' : ` ${s.recracked ? 'Recracked ×4' : 'Cracked ×2'}.`}`;
     }
     body.innerHTML = `<div class="result-hero"><div class="big ${myDelta > 0 ? 'win' : myDelta < 0 ? 'lose' : ''}">${esc(headline)} <span style="font-size:22px">${myDelta > 0 ? '+' : ''}${myDelta}</span></div><div class="sub">${esc(sub)}</div></div>`;
     if (r.kind === 'normal') {

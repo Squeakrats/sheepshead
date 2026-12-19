@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_CARDS, INFO, TRUMP_ORDER, beats, makeRng, sumPoints, trickWinnerIndex } from '../src/engine/cards';
-import { DEFAULT_RULES, HandState, Rules, applyAction, callOptions, fromDeal, legalPlays, newHand } from '../src/engine/game';
+import { DEFAULT_RULES, HandState, Rules, applyAction, callOptions, canCrack, legalActions, fromDeal, legalPlays, newHand } from '../src/engine/game';
 import { decide } from '../src/ai/decide';
 import { presetById } from '../src/ai/profile';
 
@@ -88,12 +88,53 @@ describe('hand engine', () => {
     expect(s.alone).toBe(true);
   });
 
+  it('cracks and recracks', () => {
+    const hands = [
+      ['AH', '7H', 'QC', 'QS', '7C', '8C'],
+      ['KS', '9S', '8S', '7S', 'KC', '9C'],
+      ['QH', 'QD', 'JC', 'JS', '8H', 'AC'],
+      ['JH', 'JD', 'AD', '10D', 'KD', '9D'],
+      ['8D', '7D', 'AS', '10S', '10C', '10H'],
+    ];
+    const prof = presetById('casual').profile;
+    // Seat 2 picks with seat 3 (J♦) as partner; `answers` are given in order, then the hand is played out.
+    const play = (rules: Rules, answers: boolean[]) => {
+      const s = fromDeal(1, 1, rules, 1, hands.map(h => h.slice()), ['KH', '9H']);
+      applyAction(s, { type: 'pick' });
+      applyAction(s, { type: 'bury', cards: ['KH', '9H'] });
+      applyAction(s, { type: 'call', card: 'JD' });
+      const asked: number[] = [];
+      for (const yes of answers) { asked.push(s.turn); applyAction(s, { type: 'crack', yes }); }
+      const turn = s.turn, phase = s.phase, rng = makeRng(3);
+      while (s.phase !== 'done') applyAction(s, decide(s, s.turn, prof, rng).action);
+      return { asked, turn, phase, deltas: s.result!.deltas };
+    };
+    expect(DEFAULT_RULES.crack).toBe(true);
+    const plain = play(DEFAULT_RULES, [false, false, false, false]);
+    expect(plain).toMatchObject({ asked: [3, 4, 0, 1], phase: 'play', turn: 2 });
+    expect(play({ ...DEFAULT_RULES, crack: false }, [])).toMatchObject({ phase: 'play', deltas: plain.deltas });
+    // Seat 4 cracks: nobody else is asked, the picker answers, then the normal leader leads.
+    const cracked = play(DEFAULT_RULES, [false, true, false]);
+    expect(cracked).toMatchObject({ asked: [3, 4, 2], phase: 'play', turn: 2, deltas: plain.deltas.map(d => d * 2) });
+    expect(play(DEFAULT_RULES, [false, true, true]).deltas).toEqual(plain.deltas.map(d => d * 4));
+
+    // The picker's partner is asked in turn but can't crack.
+    const s = fromDeal(1, 1, DEFAULT_RULES, 1, hands.map(h => h.slice()), ['KH', '9H']);
+    applyAction(s, { type: 'pick' });
+    applyAction(s, { type: 'bury', cards: ['KH', '9H'] });
+    applyAction(s, { type: 'call', card: 'JD' });
+    expect(canCrack(s, 3)).toBe(false);
+    expect(legalActions(s)).toEqual([{ type: 'crack', yes: false }]);
+    expect(() => applyAction(s, { type: 'crack', yes: true })).toThrow();
+  });
+
   it('plays thousands of random-AI hands without errors and scores are zero-sum', () => {
     const rng = makeRng(42);
     const variants: Rules[] = [
       DEFAULT_RULES,
       { ...DEFAULT_RULES, partnerMode: 'jackOfDiamonds', noPick: 'doubler' },
       { ...DEFAULT_RULES, partnerMode: 'alone', noPick: 'forcedPick', doubleOnBump: false },
+      { ...DEFAULT_RULES, crack: false },
     ];
     for (const rules of variants) {
       for (let i = 0; i < 300; i++) {

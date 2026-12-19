@@ -139,6 +139,7 @@ export function rollout(s: HandState): void {
         break;
       case 'bury': applyAction(s, rolloutBury(s)); break;
       case 'call': applyAction(s, rolloutCall(s)); break;
+      case 'crack': case 'recrack': applyAction(s, { type: 'crack', yes: false }); break;
       case 'play': applyAction(s, { type: 'play', card: rolloutPlay(s) }); break;
     }
   }

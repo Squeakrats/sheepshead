@@ -39,7 +39,7 @@ export function sampleWorld(s: HandState, v: View, rng: () => number): HandState
     let ok = true;
 
     if (forcePc) {
-      const el = [0, 1, 2, 3, 4].filter(q => q !== me && q !== s.picker && cap[q] > 0 && allowed(q, pc!));
+      const el = [0, 1, 2, 3, 4].filter(q => q !== me && q !== s.picker && q !== s.cracker && cap[q] > 0 && allowed(q, pc!));
       if (!el.length) continue;
       const q = el[Math.floor(rng() * el.length)];
       hands[q].push(pc!); cap[q]--;
