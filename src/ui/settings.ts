@@ -7,11 +7,21 @@ export interface Opponent { name: string; profile: AIProfile }
 
 export type Speed = 'slow' | 'normal' | 'fast' | 'turbo';
 export type UiSize = 'normal' | 'large' | 'tv';
+export type TableView = '3d' | '2d';
+export type GermanLevel = 'off' | 'some' | 'lots';
+export type Chatter = 'quiet' | 'normal' | 'chatty';
 
 export interface Display {
   speed: Speed;
   /** Text and card size: normal, a big monitor, or a TV across the room. */
   size: UiSize;
+  /** 3D tavern or the classic flat table. */
+  view: TableView;
+  /** Characters speak their lines out loud. */
+  voice: boolean;
+  /** How often the regulars slip into Bavarian Schafkopf German. */
+  german: GermanLevel;
+  chatter: Chatter;
   fourColor: boolean;
   highlightTrump: boolean;
   showLegal: boolean;
@@ -63,7 +73,7 @@ export function defaultSettings(): Settings {
     rules: { ...DEFAULT_RULES },
     opponents: DEFAULT_NAMES.map(name => ({ name, profile: { ...presetById('club').profile } })),
     display: {
-      speed: 'normal', size: 'normal', fourColor: false, highlightTrump: true, showLegal: true, autoPlaySingle: false,
+      speed: 'normal', size: 'normal', view: '3d', voice: true, german: 'some', chatter: 'normal', fourColor: false, highlightTrump: true, showLegal: true, autoPlaySingle: false,
       showPointsTaken: true, trumpTracker: false, confirmTrick: false,
     },
   };

@@ -14,6 +14,7 @@ import {
 } from './settings';
 import { openSettings } from './settingsPanel';
 import { openRules } from './rulesPanel';
+import type { BarView } from '../bar/view';
 
 const AVATAR_COLORS = ['#7ec8ff', '#f3a683', '#c3a6ff', '#ffd166', '#8ce99a'];
 const HINT_PROFILE: AIProfile = { ...presetById('master').profile, simulations: 300, searchTimeMs: 1500 };
@@ -39,6 +40,9 @@ export class App {
   private blindShown = false;
   private dealAnim = false;
   private waitClick: (() => void) | null = null;
+  /** The 3D tavern, when that view is on and WebGL works. */
+  bar: BarView | null = null;
+  private barLoad: Promise<void> | null = null;
 
   // ------------------------------------------------------------------ setup
 
@@ -49,6 +53,7 @@ export class App {
     $('btnHint').onclick = () => this.hint();
     $('btnLast').onclick = () => this.showLastTrick();
     $('btnTv').onclick = () => this.toggleTv();
+    $('btnVoice').onclick = () => this.toggleVoice();
     $('sideTabs').querySelectorAll('button').forEach(b => {
       b.addEventListener('click', () => {
         this.sideTab = (b as HTMLElement).dataset.tab as 'log';
@@ -61,8 +66,8 @@ export class App {
     // ?tv in the address (e.g. a bookmark on the TV) turns TV size on.
     if (new URLSearchParams(location.search).has('tv')) { this.settings.display.size = 'tv'; this.saveSettings(); }
     this.applyDisplay();
-    if (this.session.handNo === 0) this.log('Welcome to <b>Sheepshead</b>! Open <b>⚙ Settings</b> to tune your opponents.', '');
-    this.run();
+    if (this.session.handNo === 0) this.log('Welcome to the <b>Squeaky Curd Tavern</b>! Pull up a chair. Open <b>⚙ Settings</b> to tune your opponents.', '');
+    (this.barLoad ?? Promise.resolve()).then(() => this.run());
   }
 
   applyDisplay() {
@@ -70,7 +75,53 @@ export class App {
     for (const z of ['large', 'tv']) document.body.classList.toggle(`size-${z}`, this.settings.display.size === z);
     $('btnTv').classList.toggle('on', this.settings.display.size === 'tv');
     document.documentElement.style.setProperty('--speed', String(this.sf));
+    $('btnVoice').textContent = this.settings.display.voice ? '🔊' : '🔇';
+    this.syncBar();
     this.render();
+  }
+
+  /** Create or tear down the 3D tavern to match the settings. */
+  private syncBar() {
+    const d = this.settings.display;
+    const want = d.view === '3d';
+    if (want && !this.bar && !this.barLoad) {
+      this.barLoad = import('../bar/view').then(m => {
+        this.barLoad = null;
+        if (this.settings.display.view !== '3d' || this.bar) return;
+        this.bar = m.BarView.create($('arena'), {
+          name: seat => this.name(seat),
+          playerNamed: () => !!this.settings.playerName && this.settings.playerName !== 'You',
+          speed: () => this.sf,
+          fourColor: () => this.settings.display.fourColor,
+          voice: () => this.settings.display.voice,
+          german: () => this.settings.display.german,
+          chatter: () => this.settings.display.chatter,
+        });
+        if (!this.bar) { toast('3D isn’t available on this browser, so here’s the classic table.'); return; }
+        document.body.classList.add('view-3d');
+        const s = this.s;
+        if (s) {
+          // joining mid-hand: lay out what's already on the table
+          for (const p of s.trick) this.bar.playCard(p.seat, p.card);
+          this.bar.sync(s, this.thinking, !!this.humanResolve && s.turn === 0);
+        }
+        this.render();
+      }).catch(e => { this.barLoad = null; console.warn(e); });
+    } else if (!want && this.bar) {
+      this.bar.dispose();
+      this.bar = null;
+      document.body.classList.remove('view-3d');
+      this.render();
+    }
+    this.bar?.setVoice(d.voice);
+  }
+
+  toggleVoice() {
+    const d = this.settings.display;
+    d.voice = !d.voice;
+    this.saveSettings();
+    this.applyDisplay();
+    toast(d.voice ? '🔊 Voices on' : '🔇 Voices off', 1400);
   }
 
   saveSettings() { saveSettings(this.settings); }
@@ -139,6 +190,8 @@ export class App {
     this.blindShown = true;
     this.dealAnim = true;
     this.log(`Hand ${ses.handNo} · ${esc(this.name(s.dealer))} deals${ses.multiplier > 1 ? ` · <b>×${ses.multiplier} doubler</b>` : ''}`, 'hand-head');
+    this.bar?.newHand(s);
+    this.bar?.onDeal(s);
     this.render();
     await this.wait(650, token);
 
@@ -184,7 +237,7 @@ export class App {
       case 'pick': {
         if (seat === 0) this.freshBlind = s.blind.slice();
         applyAction(s, a);
-        this.bubble(seat, 'I’ll pick!');
+        if (!this.bar?.onPick(seat)) this.bubble(seat, 'I’ll pick!');
         this.log(`${this.nameB(seat)} picks up the blind.`, '');
         this.blindShown = false;
         this.render();
@@ -193,17 +246,19 @@ export class App {
       }
       case 'pass': {
         applyAction(s, a);
-        this.bubble(seat, 'Pass');
+        if (!this.bar?.onPass(seat)) this.bubble(seat, 'Pass');
         this.log(`${this.nameB(seat)} passes.`, '');
         this.render();
         if (s.phase === 'play' && s.leasters) {
           this.blindShown = false;
           this.log('Everyone passed — <b>Leasters</b>! Fewest points wins (you must take a trick).', 'good');
           this.center('Leasters!', 1600);
+          this.bar?.onLeasters();
           this.render();
           await this.wait(1500, token);
         } else if (s.phase === 'done') {
           this.center('Everyone passed — doubler!', 1600);
+          this.bar?.onDoubler();
           await this.wait(1500, token);
         } else {
           await this.wait(420, token);
@@ -212,6 +267,7 @@ export class App {
       }
       case 'bury': {
         applyAction(s, a);
+        this.bar?.bury(seat);
         this.burySel.clear();
         this.freshBlind = [];
         if (seat === 0) this.log(`You bury ${cs(a.cards[0])} ${cs(a.cards[1])} (${sumPoints(a.cards)} pts).`, '');
@@ -234,7 +290,7 @@ export class App {
         } else {
           msg = `I call the ${cardName(a.card)}`;
         }
-        this.bubble(seat, msg.replace(/^I call the /, 'Calling ').replace('Jack of Diamonds is my partner', 'J♦ partner'), 1800);
+        if (!this.bar?.onCall(seat, a.card)) this.bubble(seat, msg.replace(/^I call the /, 'Calling ').replace('Jack of Diamonds is my partner', 'J♦ partner'), 1800);
         this.log(`${this.nameB(seat)}: ${a.card && a.card !== 'JD' ? `calls the ${cs(a.card)}` : esc(msg)}.`, a.card === null ? 'good' : '');
         if (s.partner === 0 && !s.alone) {
           this.log(`🤝 You hold the ${cs(a.card!)} — you are the secret partner!`, 'good');
@@ -248,11 +304,13 @@ export class App {
       case 'play': {
         const wasRevealed = s.partnerRevealed;
         applyAction(s, a);
-        this.addTrickCard(seat, a.card);
+        if (this.bar) this.bar.onPlay(seat, a.card);
+        else this.addTrickCard(seat, a.card);
         if (!wasRevealed && s.partnerRevealed) {
           const msg = s.partner === 0 ? 'You are revealed as the partner!' : `${esc(this.name(s.partner))} is the partner!`;
           this.log(`${this.nameB(seat)} plays ${cs(a.card)} — partner revealed!`, 'good');
           toast(msg, 2600);
+          this.bar?.onPartnerRevealed(s.partner);
         } else {
           this.log(`${this.nameB(seat)} plays ${cs(a.card)}.`, '');
         }
@@ -269,6 +327,7 @@ export class App {
     const t = s.tricks[s.tricks.length - 1];
     const wi = t.plays.findIndex(p => p.seat === t.winner);
     this.trickEls[wi]?.classList.add('winner');
+    this.bar?.onTrick(s, t.winner, t.points);
     this.log(`➜ ${this.nameB(t.winner)} takes the trick (${t.points} pts).`, isPickerTeamOrMe(s, t.winner) ? 'good' : '');
     this.render();
     if (this.settings.display.confirmTrick) {
@@ -279,6 +338,7 @@ export class App {
       await this.wait(1000, token);
     }
     for (const e of this.trickEls) e.classList.add(`go-${t.winner}`);
+    this.bar?.sweepTrick(t.winner);
     await this.wait(480, token);
     this.clearTrick();
     this.render();
@@ -301,6 +361,7 @@ export class App {
     if (ses.history.length > 200) ses.history.shift();
     saveSession(ses);
     this.updateStats();
+    this.bar?.onHandOver(s);
     const d = r.deltas[0];
     this.log(`${esc(r.note)}. You: <b>${d > 0 ? '+' : ''}${d}</b>`, d > 0 ? 'good' : d < 0 ? 'bad' : '');
     this.render();
@@ -329,6 +390,7 @@ export class App {
     if (modalOpen() || (e.target as HTMLElement)?.tagName === 'INPUT') return;
     const k = e.key.toLowerCase();
     if (k === 't' && !e.metaKey && !e.ctrlKey) { this.toggleTv(); return; }
+    if (k === 'v' && !e.metaKey && !e.ctrlKey) { this.toggleVoice(); return; }
     const s = this.s;
     if (!s) return;
     if (k === 'h') this.hint();
@@ -439,6 +501,7 @@ export class App {
   renderSeats() {
     const s = this.s;
     if (!s) return;
+    this.bar?.sync(s, this.thinking, !!this.humanResolve && s.turn === 0);
     const root = $('seats');
     for (let seat = 1; seat < NUM_PLAYERS; seat++) {
       let node = root.querySelector<HTMLElement>(`.seat.s${seat}`);
@@ -584,6 +647,7 @@ export class App {
   }
 
   private bubble(seat: number, text: string, ms = 1300) {
+    if (this.bar) { this.bar.bubble(seat, text, ms * Math.max(this.sf, 0.5)); return; }
     const host = seat === 0 ? $('meInfo').parentElement! : $('seats').querySelector<HTMLElement>(`.seat.s${seat}`);
     if (!host) return;
     host.querySelector('.bubble')?.remove();

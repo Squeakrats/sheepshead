@@ -2,10 +2,11 @@
 
 import { AIProfile, KNOBS, PRESETS, matchPreset, presetById } from '../ai/profile';
 import { Rules } from '../engine/game';
+import { PERSONA_BLURB, SEAT_PERSONA } from '../bar/banter';
 import type { App } from './app';
 import { el } from './cardView';
 import { esc, openModal } from './dom';
-import { Display, Speed, UiSize, defaultSettings } from './settings';
+import { Chatter, Display, GermanLevel, Speed, TableView, UiSize, defaultSettings } from './settings';
 
 type Tab = 'opponents' | 'rules' | 'display';
 let lastTab: Tab = 'opponents';
@@ -98,6 +99,7 @@ function opponentsPane(app: App, pane: HTMLElement) {
     };
     head.append(name, sel, strength, blurb, copy, expand);
     card.append(head);
+    card.append(el('div', 'persona', `🍺 ${esc(PERSONA_BLURB[SEAT_PERSONA[idx + 1]])}`));
     const knobs = el('div', 'knobs');
     card.append(knobs);
 
@@ -201,6 +203,16 @@ function displayPane(app: App, pane: HTMLElement) {
   nm.style.cssText = 'background:#0e1a14;border:1px solid var(--line);border-radius:8px;color:var(--text);padding:6px 10px';
   nm.oninput = () => { app.settings.playerName = nm.value; save(); };
   pane.append(formRow('Your name', '', nm));
+  pane.append(formRow('Table', 'The 3D tavern with talking regulars, or the classic flat table.', seg<TableView>(d.view, [
+    ['3d', '🍺 3D tavern'], ['2d', 'Classic 2D'],
+  ], v => { d.view = v; save(); })));
+  pane.append(formRow('Voices', 'The regulars say their lines out loud (uses your browser’s built-in voices).', toggle(d.voice, v => { d.voice = v; save(); })));
+  pane.append(formRow('German', 'How often they slip into Bavarian Schafkopf German, with a translation under the bubble.', seg<GermanLevel>(d.german, [
+    ['off', 'None'], ['some', 'A little'], ['lots', 'Lots'],
+  ], v => { d.german = v; save(); })));
+  pane.append(formRow('Chatter', 'How much the regulars talk.', seg<Chatter>(d.chatter, [
+    ['quiet', 'Quiet'], ['normal', 'Normal'], ['chatty', 'Won’t shut up'],
+  ], v => { d.chatter = v; save(); })));
   pane.append(formRow('Screen size', 'Bigger text and cards. Use TV when playing from across the room.', seg<UiSize>(d.size, [
     ['normal', 'Normal'], ['large', 'Large'], ['tv', '📺 TV'],
   ], v => { d.size = v; save(); })));

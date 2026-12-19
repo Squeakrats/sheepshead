@@ -362,3 +362,31 @@ input[type=checkbox] { accent-color: var(--accent); width: calc(18px * var(--ui)
 .last-trick .lt.win .card { box-shadow: 0 0 0 3px var(--gold); }
 .last-trick .lt div:last-child { margin-top: 5px; }
 kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: calc(12px * var(--ui)); }
+
+/* ---------------------------------------------------------------- 3D tavern */
+.bar-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+body.view-3d .felt, body.view-3d #trick, body.view-3d .minis { display: none; }
+body.view-3d .seat { transform: translate(-50%, calc(-100% - 4px)) !important; width: auto; gap: 3px; }
+body.view-3d .plate { background: rgba(14,10,6,.72); min-width: 0; padding: 4px 10px 4px 4px; }
+body.view-3d .avatar { width: calc(30px * var(--ui)); height: calc(30px * var(--ui)); font-size: calc(14px * var(--ui)); }
+body.view-3d .plate .lvl { display: none; }
+body.view-3d .seat.bud-anchor { width: 0; height: 0; transform: none !important; }
+body.view-3d .bubble {
+  top: auto; bottom: calc(100% + 10px); white-space: normal; width: max-content; max-width: calc(330px * var(--ui));
+  text-align: center; line-height: 1.25; font-size: calc(15px * var(--ui)); padding: 8px 14px;
+}
+body.view-3d .seat.s1 .bubble { left: -10px; }
+body.view-3d .seat.s4 .bubble { right: -10px; }
+body.view-3d .me .bubble { bottom: calc(100% + 4px); }
+.bubble .gloss { font-size: .78em; font-style: italic; font-weight: 500; opacity: .7; margin-top: 2px; }
+body.view-3d .center-msg { top: 30%; }
+/* your own plate moves to the corner so the table stays clear */
+body.view-3d .me-info { position: absolute; left: 16px; bottom: 14px; z-index: 2; }
+body.view-3d .me-info .badges { justify-content: flex-start; }
+/* keep the hand-info chips on one line; trim what doesn't fit */
+.hand-info { flex-wrap: nowrap; overflow: hidden; min-width: 0; }
+@media (max-width: 1400px) { body.size-tv .hand-info { --ui: 1.05; gap: 6px; } }
+/* not enough room above (top of the screen): bubble hangs below instead */
+body.view-3d .seat.low-room .bubble { bottom: auto; top: calc(100% + 10px); }
+body.view-3d .seat.low-room .bubble::after { bottom: auto; top: -6px; border-top: 0; border-bottom: 6px solid #fff8e1; }
+.opp-card .persona { color: var(--muted); font-size: calc(12.5px * var(--ui)); margin-top: 6px; font-style: italic; }
