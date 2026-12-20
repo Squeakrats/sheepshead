@@ -72,6 +72,8 @@ export interface HandState {
   buried: CardId[];
   called: CardId | null;
   alone: boolean;
+  /** Alone because the picker has (or buried) the J♦, and it hasn't been played yet. Hidden from the others! */
+  secretAlone: boolean;
   /** True partner seat (hidden information!), -1 if none. */
   partner: number;
   partnerRevealed: boolean;
@@ -117,7 +119,7 @@ export function fromDeal(
     id, rules, dealer, multiplier, hands, blind,
     phase: 'pick',
     turn: nextSeat(dealer),
-    picker: -1, buried: [], called: null, alone: false, partner: -1, partnerRevealed: false,
+    picker: -1, buried: [], called: null, alone: false, secretAlone: false, partner: -1, partnerRevealed: false,
     cracker: -1, recracked: false, leasters: false, passes: 0,
     tricks: [], trick: [], leader: nextSeat(dealer), calledSuitLed: false,
     taken: [0, 0, 0, 0, 0], trickCount: [0, 0, 0, 0, 0], result: null,
@@ -301,6 +303,7 @@ export function applyAction(s: HandState, a: Action): void {
       s.called = a.card;
       if (a.card === null) {
         s.alone = true;
+        s.secretAlone = s.rules.partnerMode === 'jackOfDiamonds' && opts.length === 1;
       } else {
         s.partner = s.hands.findIndex(h => h.includes(a.card!));
         if (s.partner < 0) s.alone = true; // defensive; should not happen
@@ -333,6 +336,7 @@ export function applyAction(s: HandState, a: Action): void {
       s.hands[seat] = s.hands[seat].filter(c => c !== a.card);
       s.trick.push({ seat, card: a.card });
       if (a.card === s.called && !s.alone) s.partnerRevealed = true;
+      if (a.card === 'JD') s.secretAlone = false; // the picker just showed it
       if (s.trick.length < NUM_PLAYERS) {
         s.turn = nextSeat(seat);
         return;
@@ -371,6 +375,9 @@ function emptyResult(s: HandState): HandResult {
 function doublerResult(s: HandState): HandResult {
   return { ...emptyResult(s), kind: 'doubler', note: 'Everyone passed — the next hand is doubled.' };
 }
+
+/** Does the whole table know the picker is alone? */
+export const aloneIsPublic = (s: HandState) => s.alone && (!s.secretAlone || s.phase === 'done');
 
 export function isPickerTeam(s: HandState, seat: number): boolean {
   return seat === s.picker || (seat === s.partner && !s.alone);

@@ -1,7 +1,7 @@
 // What a given AI seat knows about the hand, filtered through its memory and inference skill.
 
 import { ALL_CARDS, CardId, EffSuit, INFO, hash01, trickWinnerIndex } from '../engine/cards';
-import { HandState, NUM_PLAYERS, Play, calledSuit, isPickerTeam } from '../engine/game';
+import { HandState, NUM_PLAYERS, Play, aloneIsPublic, calledSuit, isPickerTeam } from '../engine/game';
 import { AIProfile } from './profile';
 
 export type Role = 'picker' | 'partner' | 'defender' | 'leasters';
@@ -22,17 +22,25 @@ export interface View {
   friend: number[];
   /** Partner seat as known to me, -1 if unknown/none. */
   knownPartner: number;
-  /** Probability each seat is the hidden partner (picker side, for called-ace / JD). */
+  /** Probability each seat holds the partner card. On the picker's own seat: that they have the J♦ and are secretly alone. */
   partnerProb: number[];
 }
 
-/** Partner holding card (called ace/ten or JD) when partner is not yet public. */
-export function partnerCard(s: HandState): CardId | null {
-  if (s.alone || s.picker < 0 || s.leasters) return null;
-  if (s.rules.partnerMode === 'calledAce') return s.called;
-  if (s.rules.partnerMode === 'jackOfDiamonds') return s.called; // 'JD'
-  return null;
+/** Does this seat know the picker is alone? */
+const knowsAlone = (s: HandState, seat: number, omni: boolean) =>
+  s.alone && (omni || seat === s.picker || aloneIsPublic(s));
+
+/** The card that makes someone the partner (called ace/ten or JD), as far as `seat` knows. Null if there's no partner. */
+export function partnerCard(s: HandState, seat: number, omni = false): CardId | null {
+  if (s.picker < 0 || s.leasters || knowsAlone(s, seat, omni)) return null;
+  return s.secretAlone ? 'JD' : s.called;
 }
+
+/**
+ * How likely the picker is to have the J♦, relative to 1 for each other player: they saw 8 cards to
+ * everyone else's 6. A small share of that is the chance they buried it.
+ */
+export const PICKER_JD_HELD = 1.27, PICKER_JD_BURIED = 0.06;
 
 export function buildView(s: HandState, seat: number, p: AIProfile): View {
   const hand = s.hands[seat];
@@ -74,11 +82,12 @@ export function buildView(s: HandState, seat: number, p: AIProfile): View {
   }
 
   // ---- role & partner knowledge
+  const pc = partnerCard(s, seat, omni);
   let role: Role;
   if (s.leasters) role = 'leasters';
   else if (seat === s.picker) role = 'picker';
   else if (!s.alone && s.partner >= 0 && (
-    (partnerCard(s) !== null && hand.includes(partnerCard(s)!)) ||
+    (pc !== null && hand.includes(pc)) ||
     (s.partnerRevealed && s.partner === seat) ||
     (omni && s.partner === seat)))
     role = 'partner';
@@ -95,7 +104,7 @@ export function buildView(s: HandState, seat: number, p: AIProfile): View {
 
   if (role === 'leasters' || s.picker < 0) {
     // everyone for themselves (or bidding phase)
-  } else if (s.alone) {
+  } else if (knowsAlone(s, seat, omni)) {
     for (let i = 0; i < NUM_PLAYERS; i++)
       if (i !== seat) friend[i] = role === 'picker' ? 0 : i === s.picker ? 0 : 1;
   } else if (knownPartner >= 0) {
@@ -115,10 +124,10 @@ export function buildView(s: HandState, seat: number, p: AIProfile): View {
   return { s, seat, p, hand, role, unseen, unseenSet: new Set(unseen), voids, friend, knownPartner, partnerProb };
 }
 
-/** Bayesian-ish read of who the hidden partner is, from play signals. */
+/** Bayesian-ish read of who holds the partner card, from play signals. */
 function inferPartner(s: HandState, me: number, voids: Record<EffSuit, boolean>[], inf: number): number[] {
   const w = [0, 0, 0, 0, 0];
-  const pc = partnerCard(s);
+  const pc = partnerCard(s, me);
   const suit: EffSuit | null = pc ? INFO[pc].eff : null;
   for (let i = 0; i < NUM_PLAYERS; i++) {
     if (i === me || i === s.picker || i === s.cracker) continue; // only defenders crack
@@ -126,14 +135,16 @@ function inferPartner(s: HandState, me: number, voids: Record<EffSuit, boolean>[
     // Out of the called suit before it was led => can't hold the called card.
     if (suit && voids[i][suit] && (s.rules.partnerMode !== 'calledAce' || !s.calledSuitLed)) w[i] = 0;
   }
+  // With the J♦ as partner card, the picker may have it themselves.
+  if (pc === 'JD' && me !== s.picker) w[s.picker] = PICKER_JD_BURIED + (voids[s.picker].T ? 0 : PICKER_JD_HELD);
   if (inf > 0) {
     const all = s.tricks.map(t => t.plays).concat(s.trick.length ? [s.trick] : []);
     for (const plays of all) {
       for (let k = 0; k < plays.length; k++) {
         const pl = plays[k];
-        if (w[pl.seat] === 0) continue;
+        if (w[pl.seat] === 0 || pl.seat === s.picker) continue;
         if (k === 0) {
-          if (INFO[pl.card].trump && pl.seat !== s.picker) w[pl.seat] *= 1 + 1.2 * inf; // trump lead → partner-ish
+          if (INFO[pl.card].trump) w[pl.seat] *= 1 + 1.2 * inf; // trump lead → partner-ish
           if (calledSuit(s) && INFO[pl.card].eff === calledSuit(s)) w[pl.seat] *= 1 - 0.5 * inf; // leading called suit → defender
           continue;
         }

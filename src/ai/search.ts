@@ -3,7 +3,7 @@
 import { ALL_CARDS, CardId, INFO, shuffle } from '../engine/cards';
 import { Action, HandState, applyAction, cloneState, isPickerTeam } from '../engine/game';
 import { rollout } from './rollout';
-import { View, partnerCard } from './view';
+import { PICKER_JD_BURIED, PICKER_JD_HELD, View, partnerCard } from './view';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -23,8 +23,8 @@ export function sampleWorld(s: HandState, v: View, rng: () => number): HandState
   const total = caps.reduce((a, b) => a + b, 0) + pileCap;
   if (total !== pool.length) return null;
 
-  const pc = partnerCard(s);
-  const forcePc = !!pc && !played.has(pc) && !s.hands[me].includes(pc) && s.picker >= 0 && !s.alone;
+  const pc = partnerCard(s, me);
+  const forcePc = !!pc && !played.has(pc) && !s.hands[me].includes(pc);
   const holdSuit = s.rules.partnerMode === 'calledAce' && s.called && !s.alone && !s.calledSuitLed && me !== s.picker
     ? INFO[s.called].eff : null;
 
@@ -39,10 +39,16 @@ export function sampleWorld(s: HandState, v: View, rng: () => number): HandState
     let ok = true;
 
     if (forcePc) {
-      const el = [0, 1, 2, 3, 4].filter(q => q !== me && q !== s.picker && q !== s.cracker && cap[q] > 0 && allowed(q, pc!));
+      // Seats that could hold it, by weight. The J♦ may also be with the picker or in the bury (seat -1).
+      const pickerMay = pc === 'JD' && me !== s.picker;
+      const el = [0, 1, 2, 3, 4]
+        .filter(q => q !== me && (q !== s.picker || pickerMay) && q !== s.cracker && cap[q] > 0 && allowed(q, pc!))
+        .map(q => ({ q, w: q === s.picker ? PICKER_JD_HELD : 1 }));
+      if (pickerMay && pcap > 0) el.push({ q: -1, w: PICKER_JD_BURIED });
       if (!el.length) continue;
-      const q = el[Math.floor(rng() * el.length)];
-      hands[q].push(pc!); cap[q]--;
+      let r = rng() * el.reduce((a, e) => a + e.w, 0);
+      const q = (el.find(e => (r -= e.w) < 0) ?? el[el.length - 1]).q;
+      if (q < 0) { pile.push(pc!); pcap--; } else { hands[q].push(pc!); cap[q]--; }
       rest = rest.filter(c => c !== pc);
     }
     if (holdSuit && cap[s.picker] > 0) {
@@ -80,7 +86,12 @@ export function sampleWorld(s: HandState, v: View, rng: () => number): HandState
     for (let q = 0; q < 5; q++) if (q !== me) world.hands[q] = hands[q];
     if (pileIsBlind) world.blind = pile;
     else if (me !== s.picker) world.buried = pile;
-    if (forcePc && !s.partnerRevealed) world.partner = world.hands.findIndex(h => h.includes(pc!));
+    if (forcePc) {
+      const holder = world.hands.findIndex(h => h.includes(pc!));
+      world.alone = world.secretAlone = holder < 0 || holder === s.picker;
+      world.partner = world.alone ? -1 : holder;
+      world.called = world.alone ? null : pc;
+    }
     return world;
   }
   return null;

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_CARDS, INFO, TRUMP_ORDER, beats, makeRng, sumPoints, trickWinnerIndex } from '../src/engine/cards';
-import { DEFAULT_RULES, HandState, Rules, applyAction, callOptions, canCrack, legalActions, fromDeal, legalPlays, newHand } from '../src/engine/game';
+import { DEFAULT_RULES, HandState, Rules, aloneIsPublic, applyAction, callOptions, canCrack, legalActions, fromDeal, legalPlays, newHand } from '../src/engine/game';
 import { decide } from '../src/ai/decide';
 import { presetById } from '../src/ai/profile';
+import { sampleWorld } from '../src/ai/search';
+import { buildView } from '../src/ai/view';
 
 describe('cards', () => {
   it('has 32 cards worth 120 points with 14 trump', () => {
@@ -86,6 +88,69 @@ describe('hand engine', () => {
     expect(callOptions(s)).toEqual([null]);
     applyAction(s, { type: 'call', card: null });
     expect(s.alone).toBe(true);
+  });
+
+  // Seat 2 picks. They hold the J♦, buried it, or seat 3 has it. Seats 0, 1 and 4 can't tell which.
+  const secretDeal = (where: 'picker' | 'buried' | 'partner', dealer: number) => {
+    const s = fromDeal(7, dealer, { ...DEFAULT_RULES, partnerMode: 'jackOfDiamonds', crack: false }, 1, [
+      ['AH', '7H', 'QC', 'QS', '7C', '8C'],
+      ['KS', '9S', '8S', '7S', 'KC', '9C'],
+      ['QH', 'QD', 'JC', 'JS', '8H', where === 'partner' ? 'JH' : 'JD'],
+      [where === 'partner' ? 'JD' : 'JH', 'AC', 'AD', '10D', 'KD', '9D'],
+      ['8D', '7D', 'AS', '10S', '10C', '10H'],
+    ], ['KH', '9H']);
+    while (s.turn !== 2) applyAction(s, { type: 'pass' });
+    applyAction(s, { type: 'pick' });
+    applyAction(s, { type: 'bury', cards: where === 'buried' ? ['JD', '9H'] : ['KH', '9H'] });
+    applyAction(s, { type: 'call', card: callOptions(s)[0] });
+    return s;
+  };
+
+  it('keeps the picker being alone with the J♦ secret until it shows', () => {
+    const s = secretDeal('picker', 1);
+    expect([s.alone, s.secretAlone, aloneIsPublic(s)]).toEqual([true, true, false]);
+    applyAction(s, { type: 'play', card: 'JD' });
+    expect(aloneIsPublic(s)).toBe(true);
+
+    const b = secretDeal('buried', 1);
+    while (b.phase !== 'done') {
+      expect(aloneIsPublic(b)).toBe(false);
+      applyAction(b, { type: 'play', card: legalPlays(b, b.turn)[0] });
+    }
+    expect(aloneIsPublic(b)).toBe(true);
+    expect(b.result!.alone).toBe(true);
+  });
+
+  it('gives AI players no hint about who has the J♦', () => {
+    for (const id of ['club', 'expert', 'master']) {
+      const prof = { ...presetById(id).profile, searchTimeMs: 1e9, simulations: id === 'club' ? 0 : 40 };
+      for (const seat of [0, 1, 4]) {
+        const seen = (['picker', 'buried', 'partner'] as const).map(w => {
+          const s = secretDeal(w, (seat + 4) % 5);
+          expect(s.turn).toBe(seat);
+          const v = buildView(s, seat, prof);
+          return { friend: v.friend, prob: v.partnerProb, role: v.role, play: decide(s, seat, prof, makeRng(5)) };
+        });
+        expect(seen[1]).toEqual(seen[0]);
+        expect(seen[2]).toEqual(seen[0]);
+        expect(seen[0].prob[2]).toBeGreaterThan(0.2);
+      }
+    }
+  });
+
+  it('samples worlds with the J♦ in every possible place', () => {
+    const s = secretDeal('partner', 4), rng = makeRng(3), n = { picker: 0, buried: 0, other: 0 };
+    const v = buildView(s, 0, presetById('expert').profile);
+    for (let i = 0; i < 2000; i++) {
+      const w = sampleWorld(s, v, rng)!;
+      const at = w.buried.includes('JD') ? 'buried' : w.hands[2].includes('JD') ? 'picker' : 'other';
+      n[at]++;
+      expect(w.alone).toBe(at !== 'other');
+      if (at === 'other') expect(w.hands[w.partner]).toContain('JD');
+    }
+    expect(n.picker / 2000).toBeGreaterThan(0.2);
+    expect(n.picker / 2000).toBeLessThan(0.4);
+    expect(n.buried).toBeGreaterThan(0);
   });
 
   it('cracks and recracks', () => {

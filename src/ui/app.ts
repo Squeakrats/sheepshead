@@ -2,7 +2,7 @@
 
 import { CardId, INFO, SUIT_NAME, TRUMP_ORDER, cardName, sortHand, sumPoints } from '../engine/cards';
 import {
-  Action, applyAction, callOptions, canCrack, canPass, HandState, isPickerTeam, legalPlays, newHand, NUM_PLAYERS, stakes,
+  Action, aloneIsPublic, applyAction, callOptions, canCrack, canPass, HandState, isPickerTeam, legalPlays, newHand, NUM_PLAYERS, stakes,
 } from '../engine/game';
 import { presetById, AIProfile } from '../ai/profile';
 import { AIClient } from './aiClient';
@@ -228,24 +228,25 @@ export class App {
       case 'call': {
         const opts = callOptions(s);
         applyAction(s, a);
+        // Having the J♦ yourself is a secret: say the same thing as on any other hand.
+        const card = s.secretAlone ? 'JD' : a.card;
         let msg: string;
-        if (a.card === null) {
+        if (card === null) {
           const forced = opts.length === 1;
           msg = forced && s.rules.partnerMode === 'calledAce' ? 'No ace to call — going alone!' : 'Going alone!';
-          if (s.rules.partnerMode === 'jackOfDiamonds' && forced) msg = 'Has the J♦ — alone!';
           if (s.rules.partnerMode === 'alone') msg = 'Plays alone';
-        } else if (a.card === 'JD') {
+        } else if (card === 'JD') {
           msg = 'Jack of Diamonds is my partner';
         } else {
-          msg = `I call the ${cardName(a.card)}`;
+          msg = `I call the ${cardName(card)}`;
         }
         this.bubble(seat, msg.replace(/^I call the /, 'Calling ').replace('Jack of Diamonds is my partner', 'J♦ partner'), 1800);
-        this.log(`${this.nameB(seat)}: ${a.card && a.card !== 'JD' ? `calls the ${cs(a.card)}` : esc(msg)}.`, a.card === null ? 'good' : '');
+        this.log(`${this.nameB(seat)}: ${card && card !== 'JD' ? `calls the ${cs(card)}` : esc(msg)}.`, card === null ? 'good' : '');
         if (s.partner === 0 && !s.alone) {
           this.log(`🤝 You hold the ${cs(a.card!)} — you are the secret partner!`, 'good');
           toast(`You hold the ${cs(a.card!)} — you’re ${esc(this.name(s.picker))}’s secret partner!`, 3500);
         }
-        this.center(a.card === null ? `${this.name(seat)} goes alone!` : a.card === 'JD' ? 'Partner: J♦' : `Called: ${cardName(a.card)}`, 1500);
+        this.center(card === null ? `${this.name(seat)} goes alone!` : card === 'JD' ? 'Partner: J♦' : `Called: ${cardName(card)}`, 1500);
         this.render();
         await this.wait(1300, token);
         break;
@@ -266,13 +267,16 @@ export class App {
         break;
       }
       case 'play': {
-        const wasRevealed = s.partnerRevealed;
+        const wasRevealed = s.partnerRevealed, wasSecretAlone = s.secretAlone;
         applyAction(s, a);
         this.addTrickCard(seat, a.card);
         if (!wasRevealed && s.partnerRevealed) {
           const msg = s.partner === 0 ? 'You are revealed as the partner!' : `${esc(this.name(s.partner))} is the partner!`;
           this.log(`${this.nameB(seat)} plays ${cs(a.card)} — partner revealed!`, 'good');
           toast(msg, 2600);
+        } else if (wasSecretAlone && !s.secretAlone) {
+          this.log(`${this.nameB(seat)} plays ${cs(a.card)} — playing alone!`, 'good');
+          toast(seat === 0 ? 'You are revealed as playing alone!' : `${esc(this.name(seat))} had the J♦ — playing alone!`, 2600);
         } else {
           this.log(`${this.nameB(seat)} plays ${cs(a.card)}.`, '');
         }
@@ -387,7 +391,8 @@ export class App {
         this.burySel = new Set(a.cards);
         toast(`Grandmaster would bury ${cs(a.cards[0])} ${cs(a.cards[1])}`);
       } else if (a.type === 'call') {
-        toast(a.card ? `Grandmaster would call the ${cs(a.card)}` : 'Grandmaster would go alone!');
+        const jd = s.rules.partnerMode === 'jackOfDiamonds' && callOptions(s).length === 1;
+        toast(jd ? 'Grandmaster would call the J♦' : a.card ? `Grandmaster would call the ${cs(a.card)}` : 'Grandmaster would go alone!');
       } else if (a.type === 'crack') {
         const word = s.phase === 'recrack' ? 'recrack' : 'crack';
         toast(`Grandmaster would ${a.yes ? `<b>${word}</b>!` : `not ${word}.`}`);
@@ -438,8 +443,9 @@ export class App {
     if (s.picker >= 0) chips.push(`<span class="chip">Picker <b>${esc(this.name(s.picker))}</b></span>`);
     if (s.cracker >= 0) chips.push(`<span class="chip hot wide-only">${s.recracked ? 'Recracked ×4' : 'Cracked ×2'}</span>`);
     if (['crack', 'recrack', 'play'].includes(s.phase) && !s.leasters && s.picker >= 0) {
-      if (s.alone) chips.push('<span class="chip hot">Alone</span>');
-      else if (s.called) chips.push(`<span class="chip">Called ${cs(s.called)}${s.partnerRevealed ? ` → <b>${esc(this.name(s.partner))}</b>` : ''}</span>`);
+      const called = s.secretAlone ? 'JD' : s.called;
+      if (aloneIsPublic(s)) chips.push('<span class="chip hot">Alone</span>');
+      else if (called) chips.push(`<span class="chip">Called ${cs(called)}${s.partnerRevealed ? ` → <b>${esc(this.name(s.partner))}</b>` : ''}</span>`);
     }
     if (s.phase === 'play') chips.push(`<span class="chip">Trick <b>${Math.min(6, s.tricks.length + 1)}</b>/6</span>`);
     $('handInfo').innerHTML = chips.join('');
@@ -449,7 +455,7 @@ export class App {
     const s = this.s!;
     const b: string[] = [];
     if (seat === s.dealer) b.push('<span class="badge dealer">Dealer</span>');
-    if (seat === s.picker) b.push(`<span class="badge picker">${s.alone && s.phase !== 'done' ? 'Picker · alone' : 'Picker'}</span>`);
+    if (seat === s.picker) b.push(`<span class="badge picker">${aloneIsPublic(s) && s.phase !== 'done' ? 'Picker · alone' : 'Picker'}</span>`);
     if (seat === s.cracker) b.push('<span class="badge crack" title="Cracked"><span class="wide-only">Crack </span>×2</span>');
     if (seat === s.picker && s.recracked) b.push('<span class="badge crack" title="Recracked"><span class="wide-only">Recrack </span>×4</span>');
     const revealedPartner = !s.alone && s.partner === seat && (s.partnerRevealed || seat === 0 || s.phase === 'done');
@@ -535,8 +541,10 @@ export class App {
       const opts = callOptions(s);
       bar.append(el('div', 'prompt', s.rules.partnerMode === 'calledAce' ? 'Call a partner ace:' : 'Choose:'));
       for (const o of opts) {
-        const label = o === null ? 'Go alone' : o === 'JD' ? 'Partner: J♦' : `Call ${INFO[o].rank}${({ C: '♣', S: '♠', H: '♥', D: '♦' })[INFO[o].suit]} (${SUIT_NAME[INFO[o].suit]})`;
-        const btn = el('button', `btn big ${o === null ? 'danger' : 'gold'}`, esc(label));
+        // With the J♦ in hand there's no choice to make, and the button shouldn't give it away.
+        const jd = o === 'JD' || (s.rules.partnerMode === 'jackOfDiamonds' && opts.length === 1);
+        const label = jd ? 'Partner: J♦' : o === null ? 'Go alone' : `Call ${INFO[o].rank}${({ C: '♣', S: '♠', H: '♥', D: '♦' })[INFO[o].suit]} (${SUIT_NAME[INFO[o].suit]})`;
+        const btn = el('button', `btn big ${o === null && !jd ? 'danger' : 'gold'}`, esc(label));
         btn.onclick = () => this.act({ type: 'call', card: o });
         bar.append(btn);
       }
@@ -760,7 +768,7 @@ export class App {
 function isPickerTeamOrMe(s: HandState, seat: number) {
   if (s.leasters) return seat === 0;
   if (s.picker < 0) return false;
-  const known = s.partnerRevealed || s.partner === 0 || s.alone;
+  const known = s.partnerRevealed || s.partner === 0 || aloneIsPublic(s);
   const meTeam = isPickerTeam(s, 0);
   if (!known && seat !== 0 && seat !== s.picker) return false;
   return isPickerTeam(s, seat) === meTeam;

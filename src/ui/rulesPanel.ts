@@ -24,7 +24,8 @@ export function openRules(settings: Settings) {
     Whoever has that ace is the secret partner. When the called suit is first led, the partner must play the ace;
     the partner can't throw the ace away beforehand, and the picker can't throw away their last hold card.
     The picker may also go alone for double stakes.<br>
-    <b>Jack of Diamonds:</b> whoever holds the J♦ is the partner.</p>
+    <b>Jack of Diamonds:</b> whoever holds the J♦ is the secret partner until it's played.
+    If the picker has it, or buried it, they play alone, and nobody is told until the J♦ is played or the hand ends.</p>
     ${settings.rules.crack ? `<h3>Crack and recrack</h3>
     <p>Once the picker has buried, any defender may <b>crack</b> before the first lead, which doubles what the hand is worth.
     Only one player can crack, and the picker's partner can't. The picker may answer with a <b>recrack</b>, doubling it again (×4).</p>` : ''}
