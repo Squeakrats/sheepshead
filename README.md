@@ -23,6 +23,7 @@ BENCH=1 HANDS=1500 OPP=club PRESETS=casual,club,master npx vitest run tests/benc
 - Per-opponent AI settings: 7 presets (Beginner → Grandmaster, plus a cheating "Card Shark") and 15 adjustable settings: lookahead simulations, thinking time, consistency, blunder rate, card memory, table reading, schmearing, trump management, leading discipline, pick aggressiveness, going alone, bury quality, simulated bidding, see-all-hands cheat, and play speed.
 - Hints from the Grandmaster AI, last-trick viewer, trump tracker, score history, lifetime stats, keyboard shortcuts, four-color deck.
 - 📺 TV size for playing across the room: big text and cards, brighter labels. Click **📺 TV** in the top bar, press **T**, or open the game with `?tv` on the address (e.g. `http://localhost:5173/?tv`) to bookmark it. Settings → Display → Screen size also has a Large option for big monitors.
+- 📴 Works offline and installs like an app (Add to Home Screen on a phone, or the install button in the address bar on a computer). Once you've opened it, it plays with no connection. When you're online it always loads the newest version, and if a new version comes out while it's open you get a Reload button.
 
 ## How the AI works
 
