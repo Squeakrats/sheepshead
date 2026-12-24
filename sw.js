@@ -1,7 +1,7 @@
 // Offline support. The build fills in VERSION and FILES (see vite.config.ts).
 // Pages: network first (always the latest when online), the cached copy when offline.
 // Everything else has a content hash in its name, so a cached copy is never stale.
-const VERSION = 'f0c2547aeb4f';
+const VERSION = '2e709d006274';
 const FILES = ["./","./assets/index-Bdpvd6Ov.css","./assets/index-BGqrQvrQ.js","./assets/worker-D-xuBkIS.js","./manifest.webmanifest","./icons/icon.svg","./icons/icon-192.png","./icons/icon-512.png","./icons/maskable-512.png","./icons/apple-touch-icon.png"];
 const CACHE = 'sheepshead-' + VERSION;
 const PAGE = self.registration.scope; // the game's address, pre-cached as './'
